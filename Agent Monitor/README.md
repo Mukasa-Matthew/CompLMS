@@ -271,6 +271,24 @@ e.g. put `install-service.ps1` next to `LabMonitor.Agent.exe`.
 > The executable is not code-signed in V0.1. Sign it with the school's code-signing
 > certificate before wide deployment (see [docs/security.md](docs/security.md)).
 
+### Windows test package
+
+`deploy/windows-test/build-package.sh [output-directory]` publishes the agent and builds a
+self-explanatory test folder plus ZIP (default `~/Desktop/LabMonitor-Windows-Test`) for a
+single test PC or VM. Each step is one double-click and asks for administrator rights itself:
+
+| File | Does |
+| --- | --- |
+| `1-Collector-Test.cmd` | Runs `--collect` once and opens the JSON. Installs nothing. |
+| `2-Install-Service.cmd` | Trusts the dev receiver certificate, checks the server, installs the service, then runs step 3. |
+| `3-Check-Service.cmd` | Writes `C:\Temp\labmonitor-service-check.txt` (service, status, queue, logs, events) and opens it. |
+| `4-Uninstall-Service.cmd` | Removes the service, its data and the dev certificate. |
+
+The server URL is set at the top of `2-Install-Service.cmd`. The package contains the dev
+receiver's public certificate (never the private key) when it has been generated with
+`new-dev-certificate.sh`. This package is for testing only; production deployment uses
+`install-service.ps1` with a properly issued server certificate.
+
 ---
 
 ## Service installation and management

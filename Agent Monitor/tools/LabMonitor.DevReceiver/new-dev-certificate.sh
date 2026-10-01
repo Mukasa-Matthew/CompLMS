@@ -36,8 +36,8 @@ cat <<EOF
 Certificate created for: $san
 Start the receiver on the LAN:
   dotnet run --project tools/LabMonitor.DevReceiver -- --urls https://0.0.0.0:5443 \\
-    --Kestrel:Certificates:Default:Path=$out/labmonitor-dev.crt \\
-    --Kestrel:Certificates:Default:KeyPath=$out/labmonitor-dev.key
+    "--Kestrel:Certificates:Default:Path=$out/labmonitor-dev.crt" \\
+    "--Kestrel:Certificates:Default:KeyPath=$out/labmonitor-dev.key"
 
 On each Windows test PC (elevated PowerShell), trust ONLY this dev certificate:
   Import-Certificate -FilePath .\\labmonitor-dev.crt -CertStoreLocation Cert:\\LocalMachine\\Root

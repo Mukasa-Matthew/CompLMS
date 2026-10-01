@@ -30,6 +30,20 @@ $ErrorActionPreference = 'Stop'
 $ServiceName = 'LabMonitorAgent'
 $DataDir = Join-Path $env:ProgramData 'LabMonitor'
 
+# The process can hold its files for a moment after the service reports Stopped.
+function Remove-DirectoryWithRetry([string] $Path) {
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force
+            return
+        }
+        catch {
+            if ($attempt -ge 10) { throw }
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
 $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($svc) {
     if ($svc.Status -ne 'Stopped') {
@@ -39,7 +53,10 @@ if ($svc) {
     }
 
     if ($PSCmdlet.ShouldProcess($ServiceName, 'Delete service')) {
-        $output = & sc.exe delete $ServiceName 2>&1
+        # Windows PowerShell 5.1 turns native stderr output into a terminating error under 'Stop'.
+        $ErrorActionPreference = 'Continue'
+        $output = & sc.exe delete $ServiceName 2>&1 | Out-String
+        $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0) { throw "sc.exe delete failed (exit $LASTEXITCODE): $output" }
 
         # Deletion completes once no handle to the service remains (e.g. services.msc closed).
@@ -59,7 +76,7 @@ else {
 }
 
 if ((Test-Path -LiteralPath $InstallPath) -and $PSCmdlet.ShouldProcess($InstallPath, 'Remove program files')) {
-    Remove-Item -LiteralPath $InstallPath -Recurse -Force
+    Remove-DirectoryWithRetry $InstallPath
     $parent = Split-Path $InstallPath
     if ((Test-Path -LiteralPath $parent) -and -not (Get-ChildItem -LiteralPath $parent -Force)) {
         Remove-Item -LiteralPath $parent -Force
@@ -69,7 +86,7 @@ if ((Test-Path -LiteralPath $InstallPath) -and $PSCmdlet.ShouldProcess($InstallP
 
 if ($RemoveData) {
     if ((Test-Path -LiteralPath $DataDir) -and $PSCmdlet.ShouldProcess($DataDir, 'Remove agent data (identity, config, queue, logs)')) {
-        Remove-Item -LiteralPath $DataDir -Recurse -Force
+        Remove-DirectoryWithRetry $DataDir
         Write-Host "Agent data removed from $DataDir."
     }
 }

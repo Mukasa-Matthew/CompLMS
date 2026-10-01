@@ -1,15 +1,21 @@
-LabMonitor Agent V0.1 - First Windows test (collectors only)
+LabMonitor Agent V0.1 - Windows test package
 
-1. Copy this entire folder to the Windows PC.
-2. Double-click  Start-LabMonitor-Test  (the file ending in .cmd).
-3. When Windows asks "Do you want to allow this app to make changes?", click Yes.
-   An administrator account is required; without it the test will not run.
-   If a blue "Windows protected your PC" box appears, click "More info" then "Run anyway".
-4. Wait until the window says DONE. A folder opens with the result file selected:
-   C:\Temp\labmonitor-inventory.json
-5. Send that JSON file back for review.
+Copy this entire folder to the Windows PC, then double-click the steps in order.
+Each step asks "Do you want to allow this app to make changes?" - click Yes.
+An administrator account is required; without it nothing runs.
 
-Do not double-click LabMonitor.Agent.exe directly - that starts the agent in its
-normal running mode instead of the one-time test.
+  1-Collector-Test     Collects inventory once.
+                       Result: C:\Temp\labmonitor-inventory.json
+  2-Install-Service    Installs the agent as a Windows service that reports to the
+                       test server. Shows a report at the end.
+  3-Check-Service      Writes a health report and opens it in Notepad.
+                       Result: C:\Temp\labmonitor-service-check.txt
+  4-Uninstall-Service  Removes the service, its data and the test certificate.
 
-This test installs nothing and sends nothing over the network.
+Send back the file each step produces, or a screenshot if a step fails.
+
+If a blue "Windows protected your PC" box appears: click "More info", then "Run anyway".
+Do not open the "files" folder or run LabMonitor.Agent.exe directly.
+
+Before step 2 the PC needs network access to the test server.
+In VMware: VM > Settings > Network Adapter > tick "Connected" and choose "NAT".

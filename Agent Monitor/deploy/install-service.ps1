@@ -60,7 +60,10 @@ $SidAdministrators = '*S-1-5-32-544'
 
 function Invoke-Native {
     param([string] $FilePath, [string[]] $Arguments)
-    $output = & $FilePath @Arguments 2>&1
+    # Windows PowerShell 5.1 turns native stderr output into a terminating error under 'Stop';
+    # success or failure is decided by the exit code instead.
+    $ErrorActionPreference = 'Continue'
+    $output = & $FilePath @Arguments 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) {
         throw "$FilePath $($Arguments -join ' ') failed (exit $LASTEXITCODE): $output"
     }
@@ -137,8 +140,18 @@ Stop-AgentService
 
 Write-Host "Copying agent from $SourcePath to $InstallPath..."
 New-Item -ItemType Directory -Path $InstallPath -Force | Out-Null
-Get-ChildItem -LiteralPath $SourcePath -File | Where-Object { $_.Extension -in '.exe', '.dll', '.json', '.pdb' } |
-    Copy-Item -Destination $InstallPath -Force
+$files = Get-ChildItem -LiteralPath $SourcePath -File | Where-Object { $_.Extension -in '.exe', '.dll', '.json', '.pdb' }
+# The old process can hold the exe for a moment after the service reports Stopped.
+for ($attempt = 1; ; $attempt++) {
+    try {
+        $files | Copy-Item -Destination $InstallPath -Force
+        break
+    }
+    catch {
+        if ($attempt -ge 10) { throw }
+        Start-Sleep -Seconds 1
+    }
+}
 $exePath = Join-Path $InstallPath $ExeName
 
 # --- Register service ------------------------------------------------------------------------

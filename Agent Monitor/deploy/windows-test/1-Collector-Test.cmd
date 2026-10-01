@@ -7,7 +7,7 @@ title LabMonitor Agent - Windows collector test
 
 set "LM_SELF=%~f0"
 set "LM_DIR=%~dp0"
-set "LM_EXE=%~dp0LabMonitor.Agent.exe"
+set "LM_EXE=%~dp0files\LabMonitor.Agent.exe"
 set "LM_OUT=C:\Temp\labmonitor-inventory.json"
 
 rem fltmc succeeds only in an elevated administrator session.
@@ -63,7 +63,7 @@ exit /b 0
 
 :missing
 echo.
-echo LabMonitor.Agent.exe was not found next to this file.
+echo files\LabMonitor.Agent.exe was not found next to this file.
 echo Keep all files from the package together in one folder and try again.
 echo.
 pause

@@ -12,8 +12,7 @@ internal static class ElevationPolicy
     public const string Message = """
         LabMonitor Agent must be run as Administrator.
 
-          To test the collectors, double-click Start-LabMonitor-Test and click Yes,
-          or run this in PowerShell opened with "Run as administrator":
+          To test the collectors, open PowerShell with "Run as administrator" and run:
             .\LabMonitor.Agent.exe --collect --output C:\Temp\labmonitor-inventory.json
 
           In normal operation the agent runs as the Windows service "LabMonitorAgent",
