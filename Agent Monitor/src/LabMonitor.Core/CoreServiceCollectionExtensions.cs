@@ -1,4 +1,5 @@
 using LabMonitor.Core.Identity;
+using LabMonitor.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LabMonitor.Core;
@@ -9,6 +10,7 @@ public static class CoreServiceCollectionExtensions
     public static IServiceCollection AddLabMonitorCore(this IServiceCollection services)
     {
         services.AddSingleton<IAgentIdentityProvider, AgentIdentityService>();
+        services.AddSingleton<HardwareInventoryService>();
         return services;
     }
 }

@@ -1,5 +1,6 @@
 using LabMonitor.Agent;
 using LabMonitor.Agent.CommandLine;
+using LabMonitor.Agent.Diagnostics;
 using LabMonitor.Agent.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -35,8 +36,7 @@ try
 
     if (cli.Command == AgentCommand.Collect)
     {
-        Console.Error.WriteLine("--collect is not implemented yet.");
-        return ExitCodes.Fatal;
+        return await CollectCommand.RunAsync(host, cli.OutputPath, CancellationToken.None);
     }
 
     await host.RunAsync();
