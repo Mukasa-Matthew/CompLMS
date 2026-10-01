@@ -27,6 +27,11 @@ public sealed class SoftwareInventoryService(
         {
             throw;
         }
+        catch (PlatformNotSupportedException ex)
+        {
+            logger.LogWarning("Software inventory unavailable: {Reason}", ex.Message);
+            context.ReportIssue(collector.Component, ex.Message);
+        }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Software inventory collection failed.");

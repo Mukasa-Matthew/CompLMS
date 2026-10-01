@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LabMonitor.Core.Configuration;
 using LabMonitor.Core.Identity;
+using LabMonitor.Core.Inventory;
 using LabMonitor.Core.Models;
 using LabMonitor.Core.Serialization;
 using LabMonitor.Core.Services;
@@ -31,6 +32,8 @@ internal static class CollectCommand
         var software = await services.GetRequiredService<SoftwareInventoryService>()
             .CollectAsync(cancellationToken).ConfigureAwait(false);
 
+        var changes = await CompareWithBaselinesAsync(services, identity.InstallationId, hardware, software, cancellationToken).ConfigureAwait(false);
+
         var report = new DiagnosticReport
         {
             GeneratedAtUtc = DateTimeOffset.UtcNow,
@@ -41,6 +44,7 @@ internal static class CollectCommand
             Software = software.Inventory,
             // Inventory collection takes well over a second, so the CPU average is meaningful.
             Performance = sampler.Sample(),
+            ChangeDetection = changes,
             Issues = [.. hardware.Issues, .. software.Issues],
         };
 
@@ -57,6 +61,41 @@ internal static class CollectCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    /// <summary>Read-only: shows what the next inventory reports would contain without changing any baseline.</summary>
+    private static async Task<DiagnosticChangeDetection> CompareWithBaselinesAsync(
+        IServiceProvider services,
+        Guid? installationId,
+        HardwareCollectionResult hardware,
+        SoftwareCollectionResult software,
+        CancellationToken cancellationToken)
+    {
+        var store = services.GetRequiredService<IInventoryBaselineStore>();
+        var hardwareBaseline = await store.LoadHardwareAsync(cancellationToken).ConfigureAwait(false);
+        var softwareBaseline = await store.LoadSoftwareAsync(cancellationToken).ConfigureAwait(false);
+        if (hardwareBaseline?.InstallationId != installationId)
+        {
+            hardwareBaseline = null;
+        }
+
+        if (softwareBaseline?.InstallationId != installationId)
+        {
+            softwareBaseline = null;
+        }
+
+        var hardwareProfile = InventoryProjection.WithFallback(InventoryProjection.ToProfile(hardware.Inventory), hardwareBaseline?.Profile);
+        var softwareProfile = software.Inventory is null ? null : InventoryProjection.ToProfile(software.Inventory);
+
+        return new DiagnosticChangeDetection(
+            InventoryFingerprint.Compute(hardwareProfile),
+            softwareProfile is null ? null : InventoryFingerprint.Compute(softwareProfile),
+            hardwareBaseline?.DeliveredAtUtc,
+            softwareBaseline?.DeliveredAtUtc,
+            [
+                .. InventoryDiffer.Compare(hardwareBaseline?.Profile, hardwareProfile),
+                .. softwareProfile is null ? [] : InventoryDiffer.Compare(softwareBaseline?.Profile, softwareProfile),
+            ]);
     }
 
     private static async Task<DiagnosticIdentity> TryGetIdentityAsync(
@@ -99,5 +138,15 @@ internal sealed record DiagnosticReport
 
     public PerformanceSample? Performance { get; init; }
 
+    public DiagnosticChangeDetection? ChangeDetection { get; init; }
+
     public IReadOnlyList<CollectionIssue> Issues { get; init; } = [];
 }
+
+/// <summary>Changes relative to the last inventory the server acknowledged (empty when there is no baseline yet).</summary>
+internal sealed record DiagnosticChangeDetection(
+    string HardwareFingerprint,
+    string? SoftwareFingerprint,
+    DateTimeOffset? HardwareBaselineDeliveredAtUtc,
+    DateTimeOffset? SoftwareBaselineDeliveredAtUtc,
+    IReadOnlyList<InventoryChange> ChangesSinceLastDelivery);

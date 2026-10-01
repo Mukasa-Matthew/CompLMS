@@ -24,20 +24,21 @@ public sealed class AgentStatusTracker
     private int _softwareIssues;
     private bool _lowDiskSpace;
 
-    public void RecordHardware(string fingerprint, int issueCount)
+    public void RecordHardware(string? fingerprint, int issueCount)
     {
         lock (_gate)
         {
-            _hardwareFingerprint = fingerprint;
+            _hardwareFingerprint = fingerprint ?? _hardwareFingerprint;
             _hardwareIssues = issueCount;
         }
     }
 
-    public void RecordSoftware(string fingerprint, int issueCount)
+    /// <param name="fingerprint">Null when collection failed; the previous fingerprint is kept.</param>
+    public void RecordSoftware(string? fingerprint, int issueCount)
     {
         lock (_gate)
         {
-            _softwareFingerprint = fingerprint;
+            _softwareFingerprint = fingerprint ?? _softwareFingerprint;
             _softwareIssues = issueCount;
         }
     }

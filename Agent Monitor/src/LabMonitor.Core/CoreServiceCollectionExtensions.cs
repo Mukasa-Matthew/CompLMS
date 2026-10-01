@@ -1,5 +1,6 @@
 using LabMonitor.Core.Communication;
 using LabMonitor.Core.Identity;
+using LabMonitor.Core.Inventory;
 using LabMonitor.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,6 +21,8 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<ConnectionHealth>();
         services.AddSingleton<DeliverySignal>();
         services.AddSingleton<OutboundDispatcher>();
+        services.AddSingleton<InventoryCoordinator>();
+        services.AddSingleton<IInventoryDeliveryListener, InventoryBaselineUpdater>();
         return services;
     }
 }

@@ -98,10 +98,7 @@ app.MapPost("/" + ApiRoutes.Inventory, async (HttpRequest request, CancellationT
     }
 
     await store.SaveInventoryAsync(report, ct);
-    var detail = report.Section == InventorySection.Hardware
-        ? $"{report.Hardware?.Computer?.Manufacturer} {report.Hardware?.Computer?.Model}, {report.Hardware?.Memory?.TotalBytes / (1024 * 1024)} MB RAM, " +
-          $"{report.Hardware?.Storage?.PhysicalDisks.Count ?? 0} disk(s), {report.Hardware?.Network?.Adapters.Count ?? 0} adapter(s)"
-        : $"{report.Software?.Applications.Count ?? 0} application(s)";
+    var detail = report.Section == InventorySection.Hardware ? DescribeHardware(report.Hardware!) : $"{report.Software!.Applications.Count} application(s)";
     log.LogInformation(
         "Inventory  {Host} [{InstallationId}] {Section}: {Detail}; {ChangeCount} change(s), {IssueCount} issue(s), baseline={Baseline}",
         report.Hostname,
@@ -233,6 +230,21 @@ IResult Reject(string kind, string? error)
 static IResult Accept(string message) => Results.Json(Ack(message), AgentJson.Options, statusCode: StatusCodes.Status202Accepted);
 
 static ServerAcknowledgement Ack(string message) => new() { Accepted = true, ServerTimeUtc = DateTimeOffset.UtcNow, Message = message };
+
+static string DescribeHardware(LabMonitor.Core.Models.HardwareInventory hw)
+{
+    var model = string.Join(' ', new[] { hw.Computer?.Manufacturer, hw.Computer?.Model }.Where(s => !string.IsNullOrEmpty(s)));
+    var parts = new List<string>
+    {
+        model.Length > 0 ? model : "unknown model",
+        hw.OperatingSystem?.Name ?? "unknown OS",
+        "RAM " + LabMonitor.Core.Inventory.ByteSize.Format(hw.Memory?.InstalledBytes ?? hw.Memory?.TotalBytes),
+        $"{hw.Storage?.PhysicalDisks.Count ?? 0} disk(s)",
+        $"{hw.Storage?.Volumes.Count ?? 0} volume(s)",
+        $"{hw.Network?.Adapters.Count ?? 0} adapter(s)",
+    };
+    return string.Join(", ", parts);
+}
 
 static bool IsLoopback(HttpContext context) =>
     context.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address);

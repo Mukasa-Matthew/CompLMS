@@ -92,6 +92,8 @@ internal static class AgentHostFactory
             builder.Services.AddHostedService<IdentityInitializer>();
             builder.Services.AddHostedService<HeartbeatWorker>();
             builder.Services.AddHostedService<TelemetryWorker>();
+            builder.Services.AddHostedService<HardwareInventoryWorker>();
+            builder.Services.AddHostedService<SoftwareInventoryWorker>();
             builder.Services.AddHostedService<DeliveryWorker>();
         }
 
