@@ -9,7 +9,7 @@ namespace LabMonitor.Infrastructure.Collectors;
 
 /// <summary>
 /// Source: System.Net.NetworkInformation (GetAdaptersAddresses underneath; no WMI).
-/// Loopback and tunnel pseudo-interfaces are skipped; virtual adapters are kept but
+/// Loopback, tunnel, not-present and NDIS filter pseudo-interfaces are skipped; virtual adapters are kept but
 /// flagged and only chosen as primary if no physical adapter qualifies.
 /// </summary>
 public sealed class NetworkCollector : ICollector<NetworkInfo>
@@ -39,7 +39,8 @@ public sealed class NetworkCollector : ICollector<NetworkInfo>
             }
         }
 
-        return Task.FromResult(new NetworkInfo { Adapters = NetworkClassifier.MarkPrimary(adapters) });
+        var realAdapters = NetworkClassifier.ExcludePseudoAdapters(adapters);
+        return Task.FromResult(new NetworkInfo { Adapters = NetworkClassifier.MarkPrimary(realAdapters) });
     }
 
     private static NetworkAdapterInfo Map(NetworkInterface nic)

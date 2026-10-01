@@ -40,7 +40,7 @@ public sealed class StorageCollector(IWmiClient wmi, IVolumeProvider volumes) : 
                 .Select(d => new PhysicalDiskInfo
                 {
                     Model = HardwareValueSanitizer.Clean(d.GetString("Model")) ?? HardwareValueSanitizer.Clean(d.GetString("FriendlyName")),
-                    SerialNumber = HardwareValueSanitizer.Clean(d.GetString("SerialNumber")),
+                    SerialNumber = HardwareValueSanitizer.CleanDiskSerial(d.GetString("SerialNumber")),
                     SizeBytes = d.GetUInt64("Size"),
                     MediaType = HardwareMappings.DiskMediaType(d.GetUInt64("MediaType")),
                     BusType = HardwareMappings.DiskBusType(d.GetUInt64("BusType")),
@@ -67,7 +67,7 @@ public sealed class StorageCollector(IWmiClient wmi, IVolumeProvider volumes) : 
                 .Select(d => new PhysicalDiskInfo
                 {
                     Model = HardwareValueSanitizer.Clean(d.GetString("Model")),
-                    SerialNumber = HardwareValueSanitizer.Clean(d.GetString("SerialNumber")),
+                    SerialNumber = HardwareValueSanitizer.CleanDiskSerial(d.GetString("SerialNumber")),
                     SizeBytes = d.GetUInt64("Size"),
                     MediaType = null, // Win32_DiskDrive cannot distinguish HDD from SSD.
                     BusType = d.GetString("InterfaceType"),

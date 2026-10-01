@@ -88,6 +88,49 @@ public class MappingTests
         Assert.DoesNotContain(result, a => a.IsPrimary);
     }
 
+    [Fact]
+    public void Ndis_filter_bindings_and_not_present_interfaces_are_excluded()
+    {
+        const string Nic = "Intel(R) 82574L Gigabit Network Connection";
+        const string Mac = "00:0C:29:7A:8B:22";
+        var adapters = new[]
+        {
+            Device("Ethernet0", Nic, "Down", Mac),
+            Device("Bluetooth Network Connection", "Bluetooth Device (Personal Area Network)", "Down", "4C:EB:BD:68:1A:F8"),
+            Device("Ethernet0-WFP Native MAC Layer LightWeight Filter-0000", Nic + "-WFP Native MAC Layer LightWeight Filter-0000", "Down", Mac),
+            Device("Ethernet0-QoS Packet Scheduler-0000", Nic + "-QoS Packet Scheduler-0000", "Down", Mac),
+            Device("Ethernet0-WFP 802.3 MAC Layer LightWeight Filter-0000", Nic + "-WFP 802.3 MAC Layer LightWeight Filter-0000", "Down", Mac),
+            Device("Ethernet (Kernel Debugger)", "Microsoft Kernel Debug Network Adapter", "NotPresent", null),
+            Device("Local Area Connection* 6", "WAN Miniport (IP)", "NotPresent", null),
+        };
+
+        var result = NetworkClassifier.ExcludePseudoAdapters(adapters);
+
+        Assert.Equal(["Ethernet0", "Bluetooth Network Connection"], result.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void Adapter_with_instance_like_suffix_is_kept_without_matching_parent()
+    {
+        var adapters = new[]
+        {
+            Device("Ethernet", "Intel(R) Ethernet Connection I219-LM", "Up", "AA:BB:CC:00:00:01"),
+            Device("Ethernet 2", "Realtek USB GbE Family Controller-0001", "Up", "AA:BB:CC:00:00:02"),
+            Device("Ethernet 3", "Intel(R) Ethernet Connection I219-LM-Filter-0000", "Up", "AA:BB:CC:00:00:03"),
+        };
+
+        Assert.Equal(3, NetworkClassifier.ExcludePseudoAdapters(adapters).Count);
+    }
+
+    private static NetworkAdapterInfo Device(string name, string description, string status, string? mac) => new()
+    {
+        Name = name,
+        Description = description,
+        InterfaceType = "Ethernet",
+        Status = status,
+        MacAddress = mac,
+    };
+
     private static NetworkAdapterInfo Adapter(string name, string type, string status, bool virt, string? ip, string? gateway) => new()
     {
         Name = name,

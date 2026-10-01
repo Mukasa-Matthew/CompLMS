@@ -33,6 +33,43 @@ public static class NetworkClassifier
     }
 
     /// <summary>
+    /// Removes entries that are not adapters: interfaces Windows reports as NotPresent
+    /// (WAN miniports, kernel debugger) and NDIS filter bindings such as
+    /// "Intel(R) 82574L Gigabit Network Connection-QoS Packet Scheduler-0000", which repeat
+    /// the parent adapter's MAC address.
+    /// </summary>
+    public static IReadOnlyList<NetworkAdapterInfo> ExcludePseudoAdapters(IReadOnlyList<NetworkAdapterInfo> adapters)
+    {
+        var present = adapters
+            .Where(a => !string.Equals(a.Status, "NotPresent", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        return present.Where(a => !IsFilterBinding(a, present)).ToArray();
+    }
+
+    private static bool IsFilterBinding(NetworkAdapterInfo candidate, IReadOnlyList<NetworkAdapterInfo> adapters)
+    {
+        var description = candidate.Description;
+        if (description is null || candidate.MacAddress is null || !HasInstanceSuffix(description))
+        {
+            return false;
+        }
+
+        return adapters.Any(parent =>
+            !ReferenceEquals(parent, candidate)
+            && parent.Description is { Length: > 0 } parentDescription
+            && string.Equals(parent.MacAddress, candidate.MacAddress, StringComparison.OrdinalIgnoreCase)
+            && description.Length > parentDescription.Length + 1
+            && description.StartsWith(parentDescription + "-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Filter bindings end in "-NNNN", the filter instance number.
+    private static bool HasInstanceSuffix(string description) =>
+        description.Length > 5
+        && description[^5] == '-'
+        && description[^4..].All(char.IsAsciiDigit);
+
+    /// <summary>
     /// Marks at most one adapter as primary. Preference: up, physical, has an IPv4 default
     /// gateway, has a routable IPv4 address; wired before wireless.
     /// </summary>

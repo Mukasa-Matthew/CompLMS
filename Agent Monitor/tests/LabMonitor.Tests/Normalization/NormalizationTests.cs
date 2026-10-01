@@ -28,6 +28,16 @@ public class NormalizationTests
     }
 
     [Theory]
+    [InlineData("0719_770B_6BFC_FDAB_000C_2966_7BCA_4551.", "0719_770B_6BFC_FDAB_000C_2966_7BCA_4551")]
+    [InlineData("  S4EWNX0R123456K  ", "S4EWNX0R123456K")]
+    public void Disk_serials_lose_windows_nvme_trailing_dot(string value, string expected) =>
+        Assert.Equal(expected, HardwareValueSanitizer.CleanDiskSerial(value));
+
+    [Fact]
+    public void Placeholder_disk_serial_becomes_null() =>
+        Assert.Null(HardwareValueSanitizer.CleanDiskSerial("0000000000000000."));
+
+    [Theory]
     [InlineData("00000000-0000-0000-0000-000000000000")]
     [InlineData("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")]
     [InlineData("not-a-uuid")]

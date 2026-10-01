@@ -45,6 +45,13 @@ public static class HardwareValueSanitizer
         return text;
     }
 
+    /// <summary>
+    /// Cleans a physical disk serial. Windows appends a trailing '.' to NVMe serials
+    /// (e.g. "0719_770B_..._4551."), which is not part of the serial.
+    /// </summary>
+    public static string? CleanDiskSerial(string? value) =>
+        Clean(TextNormalizer.Clean(value)?.TrimEnd('.'));
+
     /// <summary>Cleans an SMBIOS UUID; all-zero and all-F UUIDs are placeholders.</summary>
     public static string? CleanUuid(string? value)
     {
