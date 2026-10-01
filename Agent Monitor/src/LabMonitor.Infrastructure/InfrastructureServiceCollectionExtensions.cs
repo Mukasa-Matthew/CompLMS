@@ -40,6 +40,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<ICollector<MemoryInfo>, MemoryCollector>();
         services.AddSingleton<ICollector<StorageInfo>, StorageCollector>();
         services.AddSingleton<ICollector<NetworkInfo>, NetworkCollector>();
+
+        services.AddSingleton(SystemArchitectureInfo.Current);
+        services.AddSingleton<ICollector<SoftwareInventory>, InstalledSoftwareCollector>();
         return services;
     }
 }

@@ -25,6 +25,8 @@ internal static class CollectCommand
         var identity = await TryGetIdentityAsync(services, logger, cancellationToken).ConfigureAwait(false);
         var hardware = await services.GetRequiredService<HardwareInventoryService>()
             .CollectAsync(cancellationToken).ConfigureAwait(false);
+        var software = await services.GetRequiredService<SoftwareInventoryService>()
+            .CollectAsync(cancellationToken).ConfigureAwait(false);
 
         var report = new DiagnosticReport
         {
@@ -33,7 +35,8 @@ internal static class CollectCommand
             Environment = runtime.Environment,
             Identity = identity,
             Hardware = hardware.Inventory,
-            Issues = [.. hardware.Issues],
+            Software = software.Inventory,
+            Issues = [.. hardware.Issues, .. software.Issues],
         };
 
         var json = JsonSerializer.Serialize(report, AgentJson.Indented);
@@ -86,6 +89,8 @@ internal sealed record DiagnosticReport
     public required DiagnosticIdentity Identity { get; init; }
 
     public HardwareInventory? Hardware { get; init; }
+
+    public SoftwareInventory? Software { get; init; }
 
     public IReadOnlyList<CollectionIssue> Issues { get; init; } = [];
 }

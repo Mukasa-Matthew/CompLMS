@@ -59,6 +59,11 @@ public sealed class WindowsRegistryReader : IRegistryReader
             _ => RegistryView.Default,
         };
 
+        if (string.IsNullOrEmpty(path))
+        {
+            return RegistryKey.OpenBaseKey(hive, registryView);
+        }
+
         using var baseKey = RegistryKey.OpenBaseKey(hive, registryView);
         return baseKey.OpenSubKey(path, writable: false);
     }

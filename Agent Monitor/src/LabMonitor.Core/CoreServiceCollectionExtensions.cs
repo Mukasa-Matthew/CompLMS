@@ -11,6 +11,7 @@ public static class CoreServiceCollectionExtensions
     {
         services.AddSingleton<IAgentIdentityProvider, AgentIdentityService>();
         services.AddSingleton<HardwareInventoryService>();
+        services.AddSingleton<SoftwareInventoryService>();
         return services;
     }
 }

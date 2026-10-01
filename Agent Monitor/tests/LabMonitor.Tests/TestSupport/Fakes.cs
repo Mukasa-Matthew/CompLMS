@@ -46,7 +46,7 @@ internal sealed class FakeRegistryReader : IRegistryReader
 
     public IReadOnlyList<string> GetSubKeyNames(RegistryRoot root, RegistryViewKind view, string path)
     {
-        var prefix = Key(root, view, path) + "\\";
+        var prefix = path.Length == 0 ? Key(root, view, path) : Key(root, view, path) + "\\";
         return _keys.Keys
             .Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Select(k => k[prefix.Length..].Split('\\')[0])
