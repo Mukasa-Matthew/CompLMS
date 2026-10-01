@@ -3,6 +3,7 @@ using LabMonitor.Agent.CommandLine;
 using LabMonitor.Agent.Diagnostics;
 using LabMonitor.Agent.Hosting;
 using LabMonitor.Core.Configuration;
+using LabMonitor.Infrastructure.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -30,6 +31,16 @@ switch (cli.Command)
 }
 
 var isWindowsService = WindowsServiceHelpers.IsWindowsService();
+var isDevelopment = string.Equals(
+    AgentHostFactory.ResolveEnvironmentName(cli), Environments.Development, StringComparison.OrdinalIgnoreCase);
+
+if (!ElevationPolicy.IsAllowed(cli.Command, OperatingSystem.IsWindows(), isWindowsService, isDevelopment, IsElevated))
+{
+    Console.Error.WriteLine(ElevationPolicy.Message);
+    PauseIfStartedFromExplorer();
+    return ExitCodes.RequiresAdministrator;
+}
+
 Log.Logger = LoggingSetup.CreateBootstrapLogger(interactive: !isWindowsService);
 
 try
@@ -63,4 +74,18 @@ catch (Exception ex)
 finally
 {
     await Log.CloseAndFlushAsync();
+}
+
+static bool IsElevated() =>
+    OperatingSystem.IsWindows() && WindowsPrivileges.IsSystemOrElevatedAdministrator();
+
+// A double-clicked console window closes on exit; keep the message readable.
+static void PauseIfStartedFromExplorer()
+{
+    if (OperatingSystem.IsWindows() && !Console.IsInputRedirected && WindowsConsole.IsOnlyProcessInConsole())
+    {
+        Console.Error.WriteLine();
+        Console.Error.WriteLine("Press any key to close this window.");
+        Console.ReadKey(intercept: true);
+    }
 }

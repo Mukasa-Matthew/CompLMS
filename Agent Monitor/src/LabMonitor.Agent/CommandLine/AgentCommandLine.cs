@@ -34,6 +34,9 @@ internal sealed record AgentCommandLine(
         Options:
           --environment <name>                       Production (default) or Development
           --Agent:<Key>=<value>                      Override any configuration value, e.g. --Agent:ServerUrl=https://host/
+
+        On Windows, run from an elevated (Administrator) prompt; only --version and --help work without it.
+        Exit codes: 0 success, 1 fatal error, 2 invalid arguments, 3 invalid configuration, 4 administrator rights required.
         """;
 
     public static AgentCommandLine Parse(IReadOnlyList<string> args)

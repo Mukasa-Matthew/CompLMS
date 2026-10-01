@@ -104,7 +104,7 @@ internal static class AgentHostFactory
         return builder.Build();
     }
 
-    private static string ResolveEnvironmentName(AgentCommandLine cli)
+    public static string ResolveEnvironmentName(AgentCommandLine cli)
     {
         var name = cli.Environment
             ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")

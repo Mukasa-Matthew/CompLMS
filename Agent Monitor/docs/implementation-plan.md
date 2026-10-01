@@ -133,7 +133,9 @@ The install script also supports the least-privilege virtual account
 `NT SERVICE\LabMonitorAgent`; collectors degrade gracefully (fields reported as
 unavailable) under that account.
 
-`--collect` run from a non-elevated prompt works but shows less data.
+Interactive Production runs (including `--collect`) require an elevated prompt and exit
+with code 4 otherwise, so a standard user cannot create the machine-wide data folder with
+permissions they control. The service and `--version`/`--help` are exempt.
 
 ## 6. Assumptions
 
@@ -199,7 +201,7 @@ pass/fail and notes for each step. Use an elevated PowerShell unless stated othe
 | 10 | `software` | Compare to Settings → Apps / `appwiz.cpl`: 64-bit and 32-bit programs present, no duplicates, no "Security Update for…" KB entries; a per-user install (e.g. VS Code user installer) appears with `scope: user` and no user name |
 | 11 | `issues` | Empty, or each issue is understandable (e.g. a VM without SMBIOS serial) |
 | 12 | Check Event Viewer → Application/MSI events during step 4 | **No** MSI "reconfiguration"/consistency events (proves `Win32_Product` is not used) |
-| 13 | Non-elevated prompt: `.\LabMonitor.Agent.exe --collect` | Works, exit 0; may show fewer fields plus a note that the data folder is not writable; no crash |
+| 13 | Non-elevated prompt: `.\LabMonitor.Agent.exe --collect`; also double-click `LabMonitor.Agent.exe` in Explorer | "must be run as Administrator" message, exit code 4; the double-clicked window waits for a key; `C:\ProgramData\LabMonitor` is **not** created |
 | 14 | Search `inv.json` and the logs for your user name, document names, browser data | Nothing found (user names may appear only in `installLocation` paths of per-user apps — note if so) |
 
 ### 8.3 Interactive run against the development receiver

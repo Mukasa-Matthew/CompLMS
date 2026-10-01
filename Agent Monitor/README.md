@@ -180,7 +180,9 @@ dotnet run --project src/LabMonitor.Agent -- --collect
 dotnet run --project src/LabMonitor.Agent -- --collect --output inventory.json
 ```
 
-On Windows with the published exe (elevated prompt for complete data):
+On Windows with the published exe. Production runs require an elevated ("Run as
+administrator") prompt, so a standard user cannot start the agent or create its data folder;
+only `--version` and `--help` work without it. The service is exempt.
 
 ```powershell
 .\LabMonitor.Agent.exe --collect --output C:\Temp\inventory.json
@@ -188,7 +190,7 @@ On Windows with the published exe (elevated prompt for complete data):
 ```
 
 `Ctrl+C` stops gracefully. Exit codes: `0` success, `1` fatal error, `2` invalid arguments,
-`3` invalid configuration. `--collect` also shows the inventory fingerprints and the changes
+`3` invalid configuration, `4` administrator rights required. `--collect` also shows the inventory fingerprints and the changes
 since the last inventory delivered to the server, without modifying anything.
 
 ---
@@ -398,7 +400,8 @@ Schools should still describe this processing in their acceptable-use/privacy no
 | "Connection failed" / queue growing | Server or network down. The agent backs off (max 10 min) and delivers the queue when the server returns. `agent-status.json` shows `consecutiveFailures` and `pendingQueueItems` |
 | "Server rejected this device's credentials" | HTTP 401/403 from the server (future enrollment) |
 | "SECURITY: … can be modified by …" | `config\agent.json` is writable by non-admins. Re-run the installer to reset permissions |
-| Missing disk health / memory modules / per-user software | Running non-elevated (`--collect`) or as `VirtualAccount`; some hardware/VMs do not report these values. Missing values are `null`, never guessed |
+| Missing disk health / memory modules / per-user software | Running as `VirtualAccount`; some hardware/VMs do not report these values (e.g. VMware reports no DDR type). Missing values are `null`, never guessed |
+| "LabMonitor Agent must be run as Administrator" (exit code 4) | Started without elevation. Use "Run as administrator", or the service |
 | Clock skew warning | Fix Windows Time sync; timestamps are UTC from the PC clock |
 | Too many logs | Lower `Logging:MinimumLevel`, reduce `RetainedFileCount` |
 

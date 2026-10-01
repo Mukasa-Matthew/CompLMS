@@ -36,4 +36,7 @@ internal static partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static unsafe partial uint GetConsoleProcessList(uint* processList, uint processCount);
 }
