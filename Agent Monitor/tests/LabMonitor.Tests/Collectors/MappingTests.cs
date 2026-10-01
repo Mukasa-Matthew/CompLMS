@@ -6,6 +6,25 @@ namespace LabMonitor.Tests.Collectors;
 public class MappingTests
 {
     [Theory]
+    [InlineData(1_000_000_000L, 1000L)]
+    [InlineData(100_000_000L, 100L)]
+    [InlineData(0L, null)]
+    [InlineData(-1L, null)]
+    [InlineData(4_294_967_295_000_000L, null)]
+    public void Link_speed_sentinels_are_reported_as_unknown(long bitsPerSecond, long? expectedMbps) =>
+        Assert.Equal(expectedMbps, NetworkClassifier.SpeedMbps(bitsPerSecond));
+
+    [Fact]
+    public void Adapter_ip_lists_use_clean_json_names()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            new NetworkAdapterInfo { Name = "Ethernet", InterfaceType = "Ethernet", Status = "Up" }, Core.Serialization.AgentJson.Options);
+
+        Assert.Contains("\"ipv4Addresses\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"ipv6Addresses\"", json, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(3UL, "HDD")]
     [InlineData(4UL, "SSD")]
     [InlineData(0UL, null)]

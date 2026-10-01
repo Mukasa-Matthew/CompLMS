@@ -54,7 +54,7 @@ public sealed class NetworkCollector : ICollector<NetworkInfo>
             InterfaceType = nic.NetworkInterfaceType.ToString(),
             Status = nic.OperationalStatus.ToString(),
             MacAddress = FormatMac(nic.GetPhysicalAddress()),
-            SpeedMbps = nic.Speed > 0 ? nic.Speed / 1_000_000 : null,
+            SpeedMbps = NetworkClassifier.SpeedMbps(nic.Speed),
             IsVirtual = NetworkClassifier.IsVirtual(nic.Name, nic.Description),
             DhcpEnabled = TryGetDhcp(properties),
             IPv4Addresses = unicast

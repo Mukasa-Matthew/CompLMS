@@ -6,12 +6,24 @@ public static class NetworkClassifier
 {
     private static readonly string[] VirtualMarkers =
     [
-        "hyper-v", "vethernet", "vmware", "virtualbox", "virtual adapter", "virtual ethernet",
+        "hyper-v", "vethernet", "vmware", "vmnet", "virtualbox", "virtual adapter", "virtual ethernet",
         "tap-windows", "tap adapter", "wintun", "wireguard", "openvpn", "zerotier", "tailscale",
         "wan miniport", "teredo", "isatap", "6to4", "pseudo-interface", "loopback", "npcap",
         "kernel debug", "wi-fi direct", "bluetooth", "docker", "wsl", "fortinet", "cisco anyconnect",
         "globalprotect", "pangp", "sonicwall", "juniper", "forticlient",
     ];
+
+    private const long MaxPlausibleMbps = 1_000_000;
+
+    /// <summary>
+    /// Link speed in Mbps, or null when unknown. Disconnected adapters report sentinel values
+    /// (e.g. uint.MaxValue), which are not real speeds.
+    /// </summary>
+    public static long? SpeedMbps(long bitsPerSecond)
+    {
+        var mbps = bitsPerSecond / 1_000_000;
+        return mbps is > 0 and <= MaxPlausibleMbps ? mbps : null;
+    }
 
     /// <summary>Heuristic: hypervisor, VPN, tunnel, Bluetooth PAN and similar non-LAN adapters.</summary>
     public static bool IsVirtual(string? name, string? description)

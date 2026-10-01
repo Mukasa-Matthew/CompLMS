@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace LabMonitor.Core.Models;
 
 /// <summary>
@@ -212,8 +214,10 @@ public sealed record NetworkAdapterInfo
 
     public bool? DhcpEnabled { get; init; }
 
+    [JsonPropertyName("ipv4Addresses")]
     public IReadOnlyList<IpAddressInfo> IPv4Addresses { get; init; } = [];
 
+    [JsonPropertyName("ipv6Addresses")]
     public IReadOnlyList<IpAddressInfo> IPv6Addresses { get; init; } = [];
 
     public IReadOnlyList<string> Gateways { get; init; } = [];
