@@ -1,14 +1,15 @@
+using System.Runtime.Versioning;
 using LabMonitor.Core.Collectors;
 using LabMonitor.Core.Identity;
 using LabMonitor.Core.Inventory;
 using LabMonitor.Core.Models;
 using LabMonitor.Core.Persistence;
-using LabMonitor.Infrastructure.Persistence;
 using LabMonitor.Core.Security;
 using LabMonitor.Infrastructure.Collectors;
 using LabMonitor.Infrastructure.Communication;
-using LabMonitor.Infrastructure.Security;
 using LabMonitor.Infrastructure.Identity;
+using LabMonitor.Infrastructure.Persistence;
+using LabMonitor.Infrastructure.Security;
 using LabMonitor.Infrastructure.Windows.Native;
 using LabMonitor.Infrastructure.Windows.Registry;
 using LabMonitor.Infrastructure.Windows.Wmi;
@@ -26,6 +27,7 @@ public static class InfrastructureServiceCollectionExtensions
             services.AddSingleton<IWmiClient, WmiClient>();
             services.AddSingleton<IRegistryReader, WindowsRegistryReader>();
             services.AddSingleton<ISystemMetrics, WindowsSystemMetrics>();
+            AddProtectedCredentialStore(services);
         }
         else
         {
@@ -33,6 +35,7 @@ public static class InfrastructureServiceCollectionExtensions
             services.AddSingleton<IWmiClient, UnsupportedWmiClient>();
             services.AddSingleton<IRegistryReader, UnsupportedRegistryReader>();
             services.AddSingleton<ISystemMetrics, UnsupportedSystemMetrics>();
+            services.AddSingleton<IDeviceCredentialProvider, NullDeviceCredentialProvider>();
         }
 
         services.AddSingleton<IVolumeProvider, DriveVolumeProvider>();
@@ -40,6 +43,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IIdentityStore, FileIdentityStore>();
         services.AddSingleton<IOutbox, FileOutbox>();
         services.AddSingleton<IInventoryBaselineStore, FileInventoryBaselineStore>();
+        services.AddSingleton<ILocalAgentStatusStore, FileLocalAgentStatusStore>();
         services.AddSingleton<IHardwareIdentifierSource, WmiHardwareIdentifierSource>();
 
         services.AddSingleton<ICollector<ComputerInfo>, ComputerCollector>();
@@ -52,8 +56,15 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(SystemArchitectureInfo.Current);
         services.AddSingleton<ICollector<SoftwareInventory>, InstalledSoftwareCollector>();
 
-        services.AddSingleton<IDeviceCredentialProvider, NullDeviceCredentialProvider>();
         services.AddAgentCommunication();
         return services;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void AddProtectedCredentialStore(IServiceCollection services)
+    {
+        services.AddSingleton<DpapiDeviceCredentialStore>();
+        services.AddSingleton<IDeviceCredentialStore>(sp => sp.GetRequiredService<DpapiDeviceCredentialStore>());
+        services.AddSingleton<IDeviceCredentialProvider>(sp => sp.GetRequiredService<DpapiDeviceCredentialStore>());
     }
 }

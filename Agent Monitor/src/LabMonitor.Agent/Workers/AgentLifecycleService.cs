@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using LabMonitor.Agent.Hosting;
 using LabMonitor.Core.Configuration;
+using LabMonitor.Infrastructure.Security;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -36,6 +37,15 @@ internal sealed class AgentLifecycleService(
         else
         {
             logger.LogInformation("Central server: {ServerUrl} NoSend={NoSend}", agent.ServerUrl, runtime.NoSend);
+        }
+
+        var unsafeWriters = ConfigurationFileAudit.FindUnsafeWriters(AgentPaths.MachineConfigFile);
+        if (unsafeWriters.Count > 0)
+        {
+            logger.LogWarning(
+                "SECURITY: {ConfigFile} can be modified by {Principals}. Non-administrators could redirect this agent. Re-run the installer or restrict the file to SYSTEM and Administrators.",
+                AgentPaths.MachineConfigFile,
+                string.Join(", ", unsafeWriters));
         }
 
         if (agent.LowerProcessPriority)

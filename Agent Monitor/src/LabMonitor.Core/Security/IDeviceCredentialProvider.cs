@@ -15,3 +15,11 @@ public interface IDeviceCredentialProvider
     /// <returns>Null when the device has not been enrolled.</returns>
     Task<DeviceCredential?> GetAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>Protected local storage for the device credential (written by future enrollment).</summary>
+public interface IDeviceCredentialStore : IDeviceCredentialProvider
+{
+    Task SaveAsync(DeviceCredential credential, CancellationToken cancellationToken);
+
+    Task DeleteAsync(CancellationToken cancellationToken);
+}

@@ -23,6 +23,7 @@ public sealed class ConnectionHealth
     private int _consecutiveFailures;
     private DateTimeOffset _nextAttemptUtc = DateTimeOffset.MinValue;
     private DateTimeOffset? _outageStartedUtc;
+    private DateTimeOffset? _lastSuccessUtc;
 
     public ConnectionHealth(IOptions<AgentOptions> options, TimeProvider timeProvider, ILogger<ConnectionHealth> logger)
         : this(options, timeProvider, logger, random: null)
@@ -53,6 +54,17 @@ public sealed class ConnectionHealth
     }
 
     public bool IsOnline => ConsecutiveFailures == 0;
+
+    public DateTimeOffset? LastSuccessUtc
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _lastSuccessUtc;
+            }
+        }
+    }
 
     public bool CanAttempt()
     {
@@ -87,6 +99,7 @@ public sealed class ConnectionHealth
             }
 
             _consecutiveFailures = 0;
+            _lastSuccessUtc = _timeProvider.GetUtcNow();
             _nextAttemptUtc = DateTimeOffset.MinValue;
             _outageStartedUtc = null;
         }
