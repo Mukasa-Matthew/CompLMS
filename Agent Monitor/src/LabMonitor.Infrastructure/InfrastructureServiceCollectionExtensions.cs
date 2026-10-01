@@ -1,7 +1,10 @@
 using LabMonitor.Core.Collectors;
 using LabMonitor.Core.Identity;
 using LabMonitor.Core.Models;
+using LabMonitor.Core.Security;
 using LabMonitor.Infrastructure.Collectors;
+using LabMonitor.Infrastructure.Communication;
+using LabMonitor.Infrastructure.Security;
 using LabMonitor.Infrastructure.Identity;
 using LabMonitor.Infrastructure.Windows.Native;
 using LabMonitor.Infrastructure.Windows.Registry;
@@ -43,6 +46,9 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddSingleton(SystemArchitectureInfo.Current);
         services.AddSingleton<ICollector<SoftwareInventory>, InstalledSoftwareCollector>();
+
+        services.AddSingleton<IDeviceCredentialProvider, NullDeviceCredentialProvider>();
+        services.AddAgentCommunication();
         return services;
     }
 }

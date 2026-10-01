@@ -90,6 +90,7 @@ internal static class AgentHostFactory
             builder.Services.AddWindowsService(o => o.ServiceName = AgentServiceInfo.ServiceName);
             builder.Services.AddHostedService<AgentLifecycleService>();
             builder.Services.AddHostedService<IdentityInitializer>();
+            builder.Services.AddHostedService<HeartbeatWorker>();
         }
 
         return builder.Build();

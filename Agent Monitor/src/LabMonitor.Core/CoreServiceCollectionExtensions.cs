@@ -13,6 +13,9 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<HardwareInventoryService>();
         services.AddSingleton<SoftwareInventoryService>();
         services.AddSingleton<PerformanceSampler>();
+        services.AddSingleton<AgentStatusTracker>();
+        services.AddSingleton<PayloadFactory>();
+        services.AddSingleton<HeartbeatService>();
         return services;
     }
 }
