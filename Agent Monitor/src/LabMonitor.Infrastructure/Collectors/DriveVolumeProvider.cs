@@ -7,6 +7,12 @@ namespace LabMonitor.Infrastructure.Collectors;
 /// <summary>Fixed local volumes via <see cref="DriveInfo"/> (GetDiskFreeSpaceEx underneath; no WMI).</summary>
 public sealed class DriveVolumeProvider : IVolumeProvider
 {
+    // Read-only/pseudo file systems that non-Windows development hosts report as "fixed".
+    private static readonly HashSet<string> PseudoFileSystems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "squashfs", "efivarfs", "tmpfs", "overlay", "devtmpfs", "ramfs", "iso9660",
+    };
+
     public IReadOnlyList<VolumeInfo> GetFixedVolumes()
     {
         var result = new List<VolumeInfo>();
@@ -14,7 +20,8 @@ public sealed class DriveVolumeProvider : IVolumeProvider
         {
             try
             {
-                if (drive.DriveType != DriveType.Fixed || !drive.IsReady || drive.TotalSize <= 0)
+                if (drive.DriveType != DriveType.Fixed || !drive.IsReady || drive.TotalSize <= 0
+                    || PseudoFileSystems.Contains(drive.DriveFormat))
                 {
                     continue;
                 }

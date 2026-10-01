@@ -23,6 +23,9 @@ internal static class CollectCommand
         var runtime = services.GetRequiredService<AgentRuntimeInfo>();
 
         var identity = await TryGetIdentityAsync(services, logger, cancellationToken).ConfigureAwait(false);
+
+        var sampler = services.GetRequiredService<PerformanceSampler>();
+        sampler.Prime();
         var hardware = await services.GetRequiredService<HardwareInventoryService>()
             .CollectAsync(cancellationToken).ConfigureAwait(false);
         var software = await services.GetRequiredService<SoftwareInventoryService>()
@@ -36,6 +39,8 @@ internal static class CollectCommand
             Identity = identity,
             Hardware = hardware.Inventory,
             Software = software.Inventory,
+            // Inventory collection takes well over a second, so the CPU average is meaningful.
+            Performance = sampler.Sample(),
             Issues = [.. hardware.Issues, .. software.Issues],
         };
 
@@ -91,6 +96,8 @@ internal sealed record DiagnosticReport
     public HardwareInventory? Hardware { get; init; }
 
     public SoftwareInventory? Software { get; init; }
+
+    public PerformanceSample? Performance { get; init; }
 
     public IReadOnlyList<CollectionIssue> Issues { get; init; } = [];
 }
