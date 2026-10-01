@@ -1,3 +1,4 @@
+using LabMonitor.Core.Communication;
 using LabMonitor.Core.Identity;
 using LabMonitor.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,9 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<AgentStatusTracker>();
         services.AddSingleton<PayloadFactory>();
         services.AddSingleton<HeartbeatService>();
+        services.AddSingleton<ConnectionHealth>();
+        services.AddSingleton<DeliverySignal>();
+        services.AddSingleton<OutboundDispatcher>();
         return services;
     }
 }

@@ -1,6 +1,8 @@
 using LabMonitor.Core.Collectors;
 using LabMonitor.Core.Identity;
 using LabMonitor.Core.Models;
+using LabMonitor.Core.Persistence;
+using LabMonitor.Infrastructure.Persistence;
 using LabMonitor.Core.Security;
 using LabMonitor.Infrastructure.Collectors;
 using LabMonitor.Infrastructure.Communication;
@@ -35,6 +37,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IVolumeProvider, DriveVolumeProvider>();
 
         services.AddSingleton<IIdentityStore, FileIdentityStore>();
+        services.AddSingleton<IOutbox, FileOutbox>();
         services.AddSingleton<IHardwareIdentifierSource, WmiHardwareIdentifierSource>();
 
         services.AddSingleton<ICollector<ComputerInfo>, ComputerCollector>();

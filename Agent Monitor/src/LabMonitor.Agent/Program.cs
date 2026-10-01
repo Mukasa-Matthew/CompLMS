@@ -2,6 +2,8 @@ using LabMonitor.Agent;
 using LabMonitor.Agent.CommandLine;
 using LabMonitor.Agent.Diagnostics;
 using LabMonitor.Agent.Hosting;
+using LabMonitor.Core.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
@@ -33,6 +35,9 @@ Log.Logger = LoggingSetup.CreateBootstrapLogger(interactive: !isWindowsService);
 try
 {
     using var host = AgentHostFactory.Build(cli, isWindowsService);
+
+    // Fail fast with a clean message before any hosted service reads the options.
+    _ = host.Services.GetRequiredService<IOptions<AgentOptions>>().Value;
 
     if (cli.Command == AgentCommand.Collect)
     {

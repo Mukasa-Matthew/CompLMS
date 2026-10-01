@@ -19,5 +19,6 @@ internal sealed class HeartbeatWorker(
 
     protected override TimeSpan InitialDelay { get; } = Jitter(options.Value.StartupJitter);
 
-    protected override Task RunOnceAsync(CancellationToken cancellationToken) => heartbeat.SendAsync(cancellationToken);
+    protected override async Task RunOnceAsync(CancellationToken cancellationToken) =>
+        await heartbeat.SendAsync(cancellationToken).ConfigureAwait(false);
 }
