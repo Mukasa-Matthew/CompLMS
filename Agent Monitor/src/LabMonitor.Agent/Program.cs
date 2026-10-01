@@ -1,0 +1,61 @@
+using LabMonitor.Agent;
+using LabMonitor.Agent.CommandLine;
+using LabMonitor.Agent.Hosting;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.WindowsServices;
+using Microsoft.Extensions.Options;
+using Serilog;
+
+var cli = AgentCommandLine.Parse(args);
+
+if (cli.Error is not null)
+{
+    Console.Error.WriteLine(cli.Error);
+    Console.Error.WriteLine();
+    Console.Error.WriteLine(AgentCommandLine.Usage);
+    return ExitCodes.InvalidArguments;
+}
+
+switch (cli.Command)
+{
+    case AgentCommand.Help:
+        Console.WriteLine(AgentCommandLine.Usage);
+        return ExitCodes.Success;
+    case AgentCommand.Version:
+        Console.WriteLine(AgentVersion.Current);
+        return ExitCodes.Success;
+}
+
+var isWindowsService = WindowsServiceHelpers.IsWindowsService();
+Log.Logger = LoggingSetup.CreateBootstrapLogger(interactive: !isWindowsService);
+
+try
+{
+    using var host = AgentHostFactory.Build(cli, isWindowsService);
+
+    if (cli.Command == AgentCommand.Collect)
+    {
+        Console.Error.WriteLine("--collect is not implemented yet.");
+        return ExitCodes.Fatal;
+    }
+
+    await host.RunAsync();
+
+    // Workers set a non-zero exit code on fatal errors so the Service Control Manager
+    // treats the stop as a failure and applies the configured recovery actions.
+    return Environment.ExitCode;
+}
+catch (OptionsValidationException ex)
+{
+    Log.Fatal("Invalid configuration: {Failures}", ex.Failures);
+    return ExitCodes.InvalidConfiguration;
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "LabMonitor Agent terminated unexpectedly.");
+    return ExitCodes.Fatal;
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}
