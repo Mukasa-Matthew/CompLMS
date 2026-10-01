@@ -44,8 +44,11 @@ internal static class AgentHostFactory
         var options = section.Get<AgentOptions>() ?? new AgentOptions();
         options.Environment = environmentName;
 
-        var paths = AgentPaths.Resolve(options.DataDirectory, options.IsDevelopment);
-        var (writable, hardening) = InitializeDataDirectory(paths, options, cli.Command);
+        // A service always uses the protected ProgramData folder, even in Development:
+        // LocalSystem's per-user folder is hidden under System32\config\systemprofile.
+        var perUserDevelopmentData = options.IsDevelopment && !isWindowsService;
+        var paths = AgentPaths.Resolve(options.DataDirectory, perUserDevelopmentData);
+        var (writable, hardening) = InitializeDataDirectory(paths, hardenPermissions: !perUserDevelopmentData, cli.Command);
 
         var logger = writable
             ? LoggingSetup.CreateLogger(options, paths, interactive: !isWindowsService, AgentVersion.Current, cli.Command == AgentCommand.Collect)
@@ -110,11 +113,11 @@ internal static class AgentHostFactory
     }
 
     private static (bool Writable, string Hardening) InitializeDataDirectory(
-        AgentPaths paths, AgentOptions options, AgentCommand command)
+        AgentPaths paths, bool hardenPermissions, AgentCommand command)
     {
         try
         {
-            return (true, DataDirectoryInitializer.Initialize(paths, hardenPermissions: !options.IsDevelopment));
+            return (true, DataDirectoryInitializer.Initialize(paths, hardenPermissions));
         }
         catch (UnauthorizedAccessException) when (command == AgentCommand.Collect)
         {
