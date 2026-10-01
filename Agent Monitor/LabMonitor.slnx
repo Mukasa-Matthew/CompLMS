@@ -7,4 +7,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/LabMonitor.Tests/LabMonitor.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/LabMonitor.DevReceiver/LabMonitor.DevReceiver.csproj" />
+  </Folder>
 </Solution>

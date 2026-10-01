@@ -160,12 +160,13 @@ public sealed class OutboundDispatcher(
         };
 
         var result = await apiClient.SendTelemetryAsync(merged, cancellationToken).ConfigureAwait(false);
+        var proceed = HandleResult(result, readable, OutboxItemKind.Telemetry);
         if (result.IsSuccess && reports.Count > 1)
         {
             logger.LogInformation("Delivered {SampleCount} queued telemetry sample(s) in one batch.", merged.Samples.Count);
         }
 
-        return HandleResult(result, readable, OutboxItemKind.Telemetry);
+        return proceed;
     }
 
     /// <returns>False when delivery should stop for now.</returns>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Development/testing utility only. NOT the production server: no auth, no database. -->
+  <PropertyGroup>
+    <AssemblyName>LabMonitor.DevReceiver</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LabMonitor.Core\LabMonitor.Core.csproj" />
+  </ItemGroup>
+
+</Project>

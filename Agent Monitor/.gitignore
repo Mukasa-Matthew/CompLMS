@@ -480,3 +480,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# LabMonitor dev receiver output and generated development certificates
+tools/LabMonitor.DevReceiver/received/
+tools/LabMonitor.DevReceiver/certs/
