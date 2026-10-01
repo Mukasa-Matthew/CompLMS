@@ -179,7 +179,9 @@ are not reported as changes.
 
 ### `network`
 
-`adapters[]` from `System.Net.NetworkInformation` (loopback and tunnel interfaces skipped):
+`adapters[]` from `System.Net.NetworkInformation` (loopback, tunnel, not-present interfaces,
+WAN Miniports, the kernel debugger adapter and NDIS filter bindings such as
+"…-QoS Packet Scheduler-0000" skipped):
 `name`, `description`, `interfaceType`, `status`, `macAddress` (`AA:BB:CC:DD:EE:FF`),
 `speedMbps` (`null` when unknown), `isVirtual` (Hyper-V, VMware, VirtualBox, VPN clients,
 WSL, Docker, Bluetooth PAN, …), `isPrimary` (at most one: up, physical, IPv4 gateway,

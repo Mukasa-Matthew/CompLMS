@@ -110,6 +110,39 @@ public class MappingTests
     }
 
     [Fact]
+    public void Wan_miniports_and_their_mac_less_filter_bindings_are_excluded_when_up()
+    {
+        var adapters = new[]
+        {
+            Device("Ethernet0", "Intel(R) 82574L Gigabit Network Connection", "Down", "00:0C:29:7A:8B:22"),
+            Device("Local Area Connection* 6-WFP Native MAC Layer LightWeight Filter-0000", "WAN Miniport (IP)-WFP Native MAC Layer LightWeight Filter-0000", "Up", null),
+            Device("Local Area Connection* 6-QoS Packet Scheduler-0000", "WAN Miniport (IP)-QoS Packet Scheduler-0000", "Up", null),
+            Device("Local Area Connection* 8-QoS Packet Scheduler-0000", "WAN Miniport (Network Monitor)-QoS Packet Scheduler-0000", "Up", null),
+            Device("Local Area Connection* 6", "WAN Miniport (IP)", "Up", null),
+            Device("Local Area Connection* 8", "WAN Miniport (Network Monitor)", "NotPresent", null),
+            Device("Local Area Connection* 5", "WAN Miniport (PPPOE)", "Down", null),
+        };
+
+        var result = NetworkClassifier.ExcludePseudoAdapters(adapters);
+
+        Assert.Equal("Ethernet0", Assert.Single(result).Name);
+    }
+
+    [Fact]
+    public void Filter_binding_is_excluded_when_its_parent_is_not_present()
+    {
+        const string Nic = "Realtek PCIe GbE Family Controller";
+        var adapters = new[]
+        {
+            Device("Ethernet", Nic, "NotPresent", "AA:BB:CC:00:00:01"),
+            Device("Ethernet-QoS Packet Scheduler-0000", Nic + "-QoS Packet Scheduler-0000", "Up", "AA:BB:CC:00:00:01"),
+            Device("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz", "Up", "AA:BB:CC:00:00:02"),
+        };
+
+        Assert.Equal("Wi-Fi", Assert.Single(NetworkClassifier.ExcludePseudoAdapters(adapters)).Name);
+    }
+
+    [Fact]
     public void Adapter_with_instance_like_suffix_is_kept_without_matching_parent()
     {
         var adapters = new[]

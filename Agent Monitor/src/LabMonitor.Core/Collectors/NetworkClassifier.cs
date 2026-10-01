@@ -32,25 +32,36 @@ public static class NetworkClassifier
         return VirtualMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase));
     }
 
+    // Windows-internal pseudo adapters that never represent a usable network connection.
+    private static readonly string[] SystemPseudoAdapterPrefixes =
+    [
+        "WAN Miniport", "Microsoft Kernel Debug Network Adapter",
+    ];
+
     /// <summary>
-    /// Removes entries that are not adapters: interfaces Windows reports as NotPresent
-    /// (WAN miniports, kernel debugger) and NDIS filter bindings such as
+    /// Removes entries that are not adapters: interfaces Windows reports as NotPresent,
+    /// Windows-internal WAN miniports and the kernel debugger adapter (whose state flips
+    /// between NotPresent and Up), and NDIS filter bindings such as
     /// "Intel(R) 82574L Gigabit Network Connection-QoS Packet Scheduler-0000", which repeat
-    /// the parent adapter's MAC address.
+    /// the parent adapter's MAC address (or lack of one).
     /// </summary>
-    public static IReadOnlyList<NetworkAdapterInfo> ExcludePseudoAdapters(IReadOnlyList<NetworkAdapterInfo> adapters)
-    {
-        var present = adapters
+    public static IReadOnlyList<NetworkAdapterInfo> ExcludePseudoAdapters(IReadOnlyList<NetworkAdapterInfo> adapters) =>
+        adapters
             .Where(a => !string.Equals(a.Status, "NotPresent", StringComparison.OrdinalIgnoreCase))
+            .Where(a => !IsSystemPseudoAdapter(a))
+            .Where(a => !IsFilterBinding(a, adapters))
             .ToArray();
 
-        return present.Where(a => !IsFilterBinding(a, present)).ToArray();
-    }
+    private static bool IsSystemPseudoAdapter(NetworkAdapterInfo adapter) =>
+        adapter.Description is { } description
+        && SystemPseudoAdapterPrefixes.Any(prefix => description.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
+    // The parent may itself be NotPresent while its filter bindings are listed, so parents
+    // are searched among all interfaces.
     private static bool IsFilterBinding(NetworkAdapterInfo candidate, IReadOnlyList<NetworkAdapterInfo> adapters)
     {
         var description = candidate.Description;
-        if (description is null || candidate.MacAddress is null || !HasInstanceSuffix(description))
+        if (description is null || !HasInstanceSuffix(description))
         {
             return false;
         }
