@@ -1,6 +1,8 @@
 using LabMonitor.Agent.CommandLine;
 using LabMonitor.Agent.Workers;
+using LabMonitor.Core;
 using LabMonitor.Core.Configuration;
+using LabMonitor.Infrastructure;
 using LabMonitor.Infrastructure.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,10 +82,14 @@ internal static class AgentHostFactory
             ValidateScopes = true,
         }));
 
+        builder.Services.AddLabMonitorCore();
+        builder.Services.AddLabMonitorInfrastructure();
+
         if (cli.Command == AgentCommand.Run)
         {
             builder.Services.AddWindowsService(o => o.ServiceName = AgentServiceInfo.ServiceName);
             builder.Services.AddHostedService<AgentLifecycleService>();
+            builder.Services.AddHostedService<IdentityInitializer>();
         }
 
         return builder.Build();
