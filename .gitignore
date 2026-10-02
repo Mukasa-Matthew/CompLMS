@@ -1,0 +1,29 @@
+# Local tooling and secrets
+.local/
+.env
+.env.*
+!.env.example
+
+# .NET build output
+**/bin/
+**/obj/
+api/publish/
+
+# Node/Vite build output
+**/node_modules/
+ui/dist/
+ui/.vite/
+
+# Editor and operating-system files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Logs and transient test output
+*.log
+TestResults/
+coverage/
