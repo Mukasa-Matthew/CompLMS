@@ -33,6 +33,7 @@ public sealed class InventoryCoordinator(
     TimeProvider timeProvider,
     ILogger<InventoryCoordinator> logger)
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<InventorySection, bool> _submittedThisRun = new();
     public async Task<InventoryRunResult> RunHardwareAsync(CancellationToken cancellationToken)
     {
         var result = await hardware.CollectAsync(cancellationToken).ConfigureAwait(false);
@@ -51,6 +52,7 @@ public sealed class InventoryCoordinator(
         var report = payloads.CreateInventory(
             InventorySection.Hardware, result.CollectedAtUtc, fingerprint, baseline?.Fingerprint, result.Inventory, null, changes, result.Issues);
         await SubmitAsync(report, cancellationToken).ConfigureAwait(false);
+        _submittedThisRun.TryAdd(InventorySection.Hardware, true);
         return new InventoryRunResult(InventoryRunOutcome.Submitted, fingerprint, changes);
     }
 
@@ -79,14 +81,18 @@ public sealed class InventoryCoordinator(
         var report = payloads.CreateInventory(
             InventorySection.Software, result.CollectedAtUtc, fingerprint, baseline?.Fingerprint, null, result.Inventory, changes, result.Issues);
         await SubmitAsync(report, cancellationToken).ConfigureAwait(false);
+        _submittedThisRun.TryAdd(InventorySection.Software, true);
         return new InventoryRunResult(InventoryRunOutcome.Submitted, fingerprint, changes);
     }
 
     private InventoryBaseline<T>? Current<T>(InventoryBaseline<T>? baseline)
     {
-        if (baseline is not null && baseline.InstallationId != identity.Current.InstallationId)
+        if (baseline is not null && (baseline.InstallationId != identity.Current.InstallationId
+            || baseline.ServerUrl is null
+            || baseline.ServerUrl != options.Value.ServerUrl?.TrimEnd('/')
+            || baseline.DeviceId != identity.Current.DeviceId))
         {
-            logger.LogInformation("Ignoring inventory baseline from previous installation {PreviousId}; a full report will be sent.", baseline.InstallationId);
+            logger.LogInformation("Ignoring inventory baseline from a previous installation, server, or enrollment; a full report will be sent.");
             return null;
         }
 
@@ -95,6 +101,12 @@ public sealed class InventoryCoordinator(
 
     private bool ShouldSend(InventorySection section, string? baselineFingerprint, DateTimeOffset? deliveredAt, string fingerprint)
     {
+        // Reconcile on every service start, including server database replacement and
+        // enrollment that happens concurrently with the initial inventory collection.
+        if (!_submittedThisRun.ContainsKey(section))
+        {
+            return true;
+        }
         if (baselineFingerprint is null)
         {
             logger.LogInformation("{Section} inventory: no delivered baseline yet; sending full report.", section);

@@ -21,4 +21,7 @@ public interface IAgentIdentityProvider
     AgentIdentity Current { get; }
 
     Task<AgentIdentity> InitializeAsync(CancellationToken cancellationToken);
+
+    /// <summary>Records the server-issued device ID (null when the enrollment was revoked).</summary>
+    Task<AgentIdentity> SetDeviceIdAsync(string? deviceId, CancellationToken cancellationToken);
 }

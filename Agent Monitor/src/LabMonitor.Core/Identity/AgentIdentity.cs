@@ -4,8 +4,8 @@ namespace LabMonitor.Core.Identity;
 /// Persistent identity of this agent installation.
 /// <para>
 /// <see cref="InstallationId"/> is generated locally on first start and never derived from
-/// hardware, hostname or network data. <see cref="DeviceId"/> is reserved for the identifier
-/// the central server will issue during enrollment; it stays null until then.
+/// hardware, hostname or network data. <see cref="DeviceId"/> is the identifier the central
+/// server issues during enrollment; it stays null until then.
 /// </para>
 /// </summary>
 public sealed record AgentIdentity
@@ -16,7 +16,7 @@ public sealed record AgentIdentity
 
     public required Guid InstallationId { get; init; }
 
-    /// <summary>Server-managed device identifier (future enrollment). Null until enrolled.</summary>
+    /// <summary>Server-managed device identifier. Null until enrolled.</summary>
     public string? DeviceId { get; init; }
 
     public required DateTimeOffset CreatedAtUtc { get; init; }

@@ -35,7 +35,10 @@ public static class InfrastructureServiceCollectionExtensions
             services.AddSingleton<IWmiClient, UnsupportedWmiClient>();
             services.AddSingleton<IRegistryReader, UnsupportedRegistryReader>();
             services.AddSingleton<ISystemMetrics, UnsupportedSystemMetrics>();
-            services.AddSingleton<IDeviceCredentialProvider, NullDeviceCredentialProvider>();
+            services.AddSingleton<InMemoryDeviceCredentialStore>();
+            services.AddSingleton<IDeviceCredentialStore>(sp => sp.GetRequiredService<InMemoryDeviceCredentialStore>());
+            services.AddSingleton<IDeviceCredentialProvider>(sp => sp.GetRequiredService<InMemoryDeviceCredentialStore>());
+            services.AddSingleton<IEnrollmentCodeStore, EnvironmentEnrollmentCodeStore>();
         }
 
         services.AddSingleton<IVolumeProvider, DriveVolumeProvider>();
@@ -66,5 +69,6 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<DpapiDeviceCredentialStore>();
         services.AddSingleton<IDeviceCredentialStore>(sp => sp.GetRequiredService<DpapiDeviceCredentialStore>());
         services.AddSingleton<IDeviceCredentialProvider>(sp => sp.GetRequiredService<DpapiDeviceCredentialStore>());
+        services.AddSingleton<IEnrollmentCodeStore, DpapiEnrollmentCodeStore>();
     }
 }

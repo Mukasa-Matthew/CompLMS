@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabMonitor.Core.Communication;
 using LabMonitor.Core.Configuration;
+using LabMonitor.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -34,9 +35,11 @@ internal static class CommunicationServiceCollectionExtensions
                 MaxResponseHeadersLength = 64,
             });
 
+        services.AddSingleton<HttpAgentApiClient>();
+        services.AddSingleton<IEnrollmentClient>(sp => sp.GetRequiredService<HttpAgentApiClient>());
         services.AddSingleton<IAgentApiClient>(sp => sp.GetRequiredService<AgentRuntimeInfo>().NoSend
             ? ActivatorUtilities.CreateInstance<NoSendApiClient>(sp)
-            : ActivatorUtilities.CreateInstance<HttpAgentApiClient>(sp));
+            : ActivatorUtilities.CreateInstance<EnrollingApiClient>(sp, sp.GetRequiredService<HttpAgentApiClient>()));
 
         return services;
     }

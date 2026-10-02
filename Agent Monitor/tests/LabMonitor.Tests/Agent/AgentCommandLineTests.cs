@@ -24,6 +24,14 @@ public class AgentCommandLineTests
     }
 
     [Fact]
+    public void Set_enrollment_code_takes_no_value_on_the_command_line()
+    {
+        Assert.Equal(AgentCommand.SetEnrollmentCode, AgentCommandLine.Parse(["--set-enrollment-code"]).Command);
+        Assert.NotNull(AgentCommandLine.Parse(["--set-enrollment-code", "K7QM-2XRP-9TWD-HC4B"]).Error);
+        Assert.NotNull(AgentCommandLine.Parse(["--set-enrollment-code", "--no-send"]).Error);
+    }
+
+    [Fact]
     public void No_send_and_environment()
     {
         var cli = AgentCommandLine.Parse(["--no-send", "--environment", "Development"]);

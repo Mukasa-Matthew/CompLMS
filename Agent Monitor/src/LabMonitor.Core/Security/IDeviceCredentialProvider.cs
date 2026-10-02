@@ -1,8 +1,8 @@
 namespace LabMonitor.Core.Security;
 
 /// <summary>
-/// Per-device credential issued by the server during (future) enrollment. Each device has
-/// its own credential; there is no shared secret across machines.
+/// Per-device credential issued by the server during enrollment. Each device has its own
+/// credential; there is no shared secret across machines.
 /// </summary>
 public sealed record DeviceCredential(string Scheme, string Token)
 {
@@ -16,7 +16,7 @@ public interface IDeviceCredentialProvider
     Task<DeviceCredential?> GetAsync(CancellationToken cancellationToken);
 }
 
-/// <summary>Protected local storage for the device credential (written by future enrollment).</summary>
+/// <summary>Protected local storage for the device credential (written by enrollment).</summary>
 public interface IDeviceCredentialStore : IDeviceCredentialProvider
 {
     Task SaveAsync(DeviceCredential credential, CancellationToken cancellationToken);

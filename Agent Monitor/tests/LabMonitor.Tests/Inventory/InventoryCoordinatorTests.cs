@@ -25,6 +25,7 @@ public sealed class InventoryCoordinatorTests : IDisposable
     private readonly FileInventoryBaselineStore _baselines;
     private readonly FixedIdentity _identity = new();
     private readonly AgentStatusTracker _status = new();
+    private readonly AgentOptions _options = new() { ServerUrl = "https://old-server:5443/", InventoryResendInterval = TimeSpan.FromHours(24) };
 
     private readonly Stub<ComputerInfo> _computer = new();
     private readonly Stub<OperatingSystemInfo> _os = new();
@@ -38,11 +39,11 @@ public sealed class InventoryCoordinatorTests : IDisposable
 
     public InventoryCoordinatorTests()
     {
-        var options = Options.Create(new AgentOptions { InventoryResendInterval = TimeSpan.FromHours(24) });
+        var options = Options.Create(_options);
         _outbox = new FileOutbox(_temp.Paths, options, _time, NullLogger<FileOutbox>.Instance);
         _baselines = new FileInventoryBaselineStore(_temp.Paths, NullLogger<FileInventoryBaselineStore>.Instance);
         var health = BackoffAndHealthTests.CreateHealth(_time, random: 0.0);
-        var updater = new InventoryBaselineUpdater(_baselines, HttpAgentApiClientTests.Runtime, _time, NullLogger<InventoryBaselineUpdater>.Instance);
+        var updater = new InventoryBaselineUpdater(_baselines, HttpAgentApiClientTests.Runtime, options, _identity, _time, NullLogger<InventoryBaselineUpdater>.Instance);
         _dispatcher = new OutboundDispatcher(_api, _outbox, health, new DeliverySignal(), [updater], options, NullLogger<OutboundDispatcher>.Instance);
         var payloads = new PayloadFactory(_identity, HttpAgentApiClientTests.Runtime, _time);
 
@@ -204,6 +205,51 @@ public sealed class InventoryCoordinatorTests : IDisposable
         Assert.Null(_api.Inventories[^1].BaselineFingerprint);
     }
 
+    [Fact]
+    public async Task Server_switch_resends_unchanged_hardware_and_software()
+    {
+        await _coordinator.RunHardwareAsync(Ct);
+        await _coordinator.RunSoftwareAsync(Ct);
+        _options.ServerUrl = "https://new-server:5443/";
+        Assert.Equal(InventoryRunOutcome.Submitted, (await _coordinator.RunHardwareAsync(Ct)).Outcome);
+        Assert.Equal(InventoryRunOutcome.Submitted, (await _coordinator.RunSoftwareAsync(Ct)).Outcome);
+        Assert.All(_api.Inventories.Skip(2), report => Assert.Null(report.BaselineFingerprint));
+        Assert.Equal(InventoryRunOutcome.Unchanged, (await _coordinator.RunHardwareAsync(Ct)).Outcome);
+        Assert.Equal(InventoryRunOutcome.Unchanged, (await _coordinator.RunSoftwareAsync(Ct)).Outcome);
+    }
+
+    [Fact]
+    public async Task New_enrollment_resends_unchanged_inventory()
+    {
+        await _coordinator.RunHardwareAsync(Ct);
+        await _coordinator.RunSoftwareAsync(Ct);
+        await _identity.SetDeviceIdAsync("new-device", Ct);
+        Assert.Equal(InventoryRunOutcome.Submitted, (await _coordinator.RunHardwareAsync(Ct)).Outcome);
+        Assert.Equal(InventoryRunOutcome.Submitted, (await _coordinator.RunSoftwareAsync(Ct)).Outcome);
+        Assert.All(_api.Inventories.Skip(2), report => Assert.Null(report.BaselineFingerprint));
+    }
+
+    [Fact]
+    public async Task Legacy_baseline_without_server_binding_is_resent()
+    {
+        await _coordinator.RunSoftwareAsync(Ct);
+        var baseline = (await _baselines.LoadSoftwareAsync(Ct))!;
+        await _baselines.SaveSoftwareAsync(baseline with { ServerUrl = null }, Ct);
+        Assert.Equal(InventoryRunOutcome.Submitted, (await _coordinator.RunSoftwareAsync(Ct)).Outcome);
+        Assert.Null(_api.Inventories[^1].BaselineFingerprint);
+    }
+
+    [Fact]
+    public async Task Startup_resends_even_a_recent_baseline_for_same_server()
+    {
+        var profile = InventoryProjection.ToProfile(_software.Value!);
+        await _baselines.SaveSoftwareAsync(new InventoryBaseline<SoftwareProfile>(
+            _identity.Current.InstallationId, InventoryFingerprint.Compute(profile), _time.GetUtcNow(),
+            profile, _options.ServerUrl!.TrimEnd('/'), _identity.Current.DeviceId), Ct);
+        Assert.Equal(InventoryRunOutcome.Submitted, (await _coordinator.RunSoftwareAsync(Ct)).Outcome);
+        Assert.Equal(InventoryRunOutcome.Unchanged, (await _coordinator.RunSoftwareAsync(Ct)).Outcome);
+    }
+
     private void SetHardware(HardwareInventory inventory)
     {
         _computer.Value = inventory.Computer;
@@ -232,6 +278,9 @@ public sealed class InventoryCoordinatorTests : IDisposable
         public AgentIdentity Current { get; private set; } = new() { InstallationId = Guid.NewGuid(), CreatedAtUtc = DateTimeOffset.UtcNow };
 
         public Task<AgentIdentity> InitializeAsync(CancellationToken cancellationToken) => Task.FromResult(Current);
+
+        public Task<AgentIdentity> SetDeviceIdAsync(string? deviceId, CancellationToken cancellationToken) =>
+            Task.FromResult(Current = Current with { DeviceId = deviceId });
 
         public void Regenerate() => Current = new AgentIdentity
         {

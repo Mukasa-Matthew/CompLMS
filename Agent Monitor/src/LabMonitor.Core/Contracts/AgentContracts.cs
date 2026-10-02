@@ -7,6 +7,7 @@ public static class ApiRoutes
     public const string Heartbeat = "api/v1/agents/heartbeat";
     public const string Inventory = "api/v1/agents/inventory";
     public const string Telemetry = "api/v1/agents/telemetry";
+    public const string Enroll = "api/v1/agents/enroll";
 }
 
 public static class ContractVersion
@@ -116,6 +117,41 @@ public sealed record TelemetryReport
     public required string AgentVersion { get; init; }
 
     public IReadOnlyList<PerformanceSample> Samples { get; init; } = [];
+}
+
+/// <summary>
+/// POST api/v1/agents/enroll — exchanges the site enrollment code for this device's own
+/// credential. Sent without an Authorization header; never queued.
+/// </summary>
+public sealed record EnrollmentRequest
+{
+    public int SchemaVersion { get; init; } = ContractVersion.Current;
+
+    public required string EnrollmentCode { get; init; }
+
+    public required Guid InstallationId { get; init; }
+
+    public Guid? PreviousInstallationId { get; init; }
+
+    public required string Hostname { get; init; }
+
+    public required string AgentVersion { get; init; }
+
+    /// <summary>Redacted so the enrollment code can never leak through logging.</summary>
+    public override string ToString() => $"EnrollmentRequest {{ InstallationId = {InstallationId}, Hostname = {Hostname} }}";
+}
+
+/// <summary>2xx body of the enrollment endpoint. Validated before anything is stored.</summary>
+public sealed record EnrollmentResponse
+{
+    public string? DeviceId { get; init; }
+
+    /// <summary>Authorization scheme for later requests; only "Bearer" is accepted.</summary>
+    public string? CredentialScheme { get; init; }
+
+    public string? Credential { get; init; }
+
+    public override string ToString() => $"EnrollmentResponse {{ DeviceId = {DeviceId}, Credential = *** }}";
 }
 
 /// <summary>Optional JSON body of a 2xx response. Every field is optional and validated.</summary>
