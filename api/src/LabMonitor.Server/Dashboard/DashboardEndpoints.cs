@@ -1,0 +1,352 @@
+using System.Text.Json;
+using LabMonitor.Server.Data;
+using LabMonitor.Server.Security;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace LabMonitor.Server.Dashboard;
+
+public static class DashboardEndpoints
+{
+    public const int MaxChartPoints = 360;
+
+    public static void MapDashboardEndpoints(this RouteGroupBuilder api)
+    {
+        api.MapGet("/overview", OverviewAsync);
+        api.MapGet("/devices", DevicesAsync);
+        api.MapGet("/devices/{id:guid}", DeviceAsync);
+        api.MapGet("/devices/{id:guid}/software", DeviceSoftwareAsync);
+        api.MapGet("/devices/{id:guid}/telemetry", DeviceTelemetryAsync);
+        api.MapGet("/devices/{id:guid}/changes", DeviceChangesAsync);
+        api.MapPatch("/devices/{id:guid}", UpdateDeviceAsync);
+        api.MapPost("/devices/{id:guid}/block", (Guid id, HttpContext http, ServerDbContext db, TimeProvider time) => SetBlockedAsync(id, true, http, db, time));
+        api.MapPost("/devices/{id:guid}/unblock", (Guid id, HttpContext http, ServerDbContext db, TimeProvider time) => SetBlockedAsync(id, false, http, db, time));
+        api.MapDelete("/devices/{id:guid}", DeleteDeviceAsync);
+        api.MapGet("/changes", ChangesAsync);
+        api.MapGet("/software", SoftwareAsync);
+        api.MapGet("/software/devices", SoftwareDevicesAsync);
+    }
+
+    public static string StatusOf(Device device, DateTimeOffset now, TimeSpan onlineWindow) =>
+        device.IsBlocked ? "blocked"
+        : device.LastHeartbeatAt is not { } last || now - last > onlineWindow ? "offline"
+        : device.HealthStatus == "degraded" ? "degraded"
+        : "online";
+
+    private static DeviceRow ToRow(Device d, DateTimeOffset now, TimeSpan window) => new(
+        d.Id, d.Hostname, StatusOf(d, now, window), d.Location, d.Manufacturer, d.Model, d.SerialNumber, d.OsName, d.OsVersion,
+        d.CpuName, d.MemoryTotalBytes, d.PrimaryIpAddress, d.DiskHealth, d.CpuPercent, d.MemoryPercent, d.MaxDiskUsagePercent,
+        d.LastSeenAt, d.LastHeartbeatAt, d.AgentVersion, d.StatusReasons, d.PendingQueueItems, d.ClockSkewSeconds);
+
+    private static async Task<IResult> OverviewAsync(ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var window = options.Value.OnlineWindow;
+        var rows = (await db.Devices.AsNoTracking().ToListAsync(ct)).Select(d => ToRow(d, now, window)).ToList();
+        var recent = await RecentChangesQuery(db, null, null).Take(15).ToListAsync(ct);
+
+        var attention = rows
+            .Where(r => r.Status is "offline" or "degraded" || r.DiskHealth is "Warning" or "Unhealthy" || r.MaxDiskUsagePercent >= 90)
+            .OrderBy(r => r.Status == "offline" ? 1 : 0)
+            .ThenBy(r => r.Hostname)
+            .Take(20)
+            .ToList();
+
+        return Results.Ok(new
+        {
+            total = rows.Count,
+            online = rows.Count(r => r.Status == "online"),
+            degraded = rows.Count(r => r.Status == "degraded"),
+            offline = rows.Count(r => r.Status == "offline"),
+            blocked = rows.Count(r => r.Status == "blocked"),
+            diskWarnings = rows.Count(r => r.DiskHealth is "Warning" or "Unhealthy"),
+            lowDiskSpace = rows.Count(r => r.MaxDiskUsagePercent >= 90),
+            locations = rows.GroupBy(r => r.Location ?? "")
+                .Select(g => new { location = g.Key, total = g.Count(), online = g.Count(r => r.Status is "online" or "degraded") })
+                .OrderBy(l => l.location == "" ? 1 : 0).ThenBy(l => l.location)
+                .ToList(),
+            attention,
+            recentChanges = recent,
+            serverTimeUtc = now,
+        });
+    }
+
+    private static async Task<IResult> DevicesAsync(
+        ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct,
+        string? search = null, string? status = null, string? location = null)
+    {
+        var now = time.GetUtcNow();
+        var window = options.Value.OnlineWindow;
+        var query = db.Devices.AsNoTracking();
+        if (Text.Clean(location, 100) is { } loc)
+        {
+            query = loc == "-" ? query.Where(d => d.Location == null) : query.Where(d => d.Location == loc);
+        }
+
+        if (Text.Clean(search, 100) is { } term)
+        {
+            var pattern = $"%{EscapeLike(term)}%";
+            query = query.Where(d =>
+                EF.Functions.ILike(d.Hostname, pattern, "\\")
+                || EF.Functions.ILike(d.SerialNumber ?? "", pattern, "\\")
+                || EF.Functions.ILike(d.Model ?? "", pattern, "\\")
+                || EF.Functions.ILike(d.PrimaryIpAddress ?? "", pattern, "\\")
+                || EF.Functions.ILike(d.Location ?? "", pattern, "\\"));
+        }
+
+        var rows = (await query.OrderBy(d => d.Hostname).ToListAsync(ct)).Select(d => ToRow(d, now, window));
+        if (!string.IsNullOrEmpty(status))
+        {
+            rows = rows.Where(r => r.Status == status);
+        }
+
+        return Results.Ok(rows.ToList());
+    }
+
+    private static async Task<IResult> DeviceAsync(Guid id, ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
+    {
+        var device = await db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        var inventories = await db.Inventories.AsNoTracking().Where(i => i.DeviceId == id).ToListAsync(ct);
+        var hardware = inventories.FirstOrDefault(i => i.Section == "hardware");
+        var software = inventories.FirstOrDefault(i => i.Section == "software");
+
+        return Results.Ok(new
+        {
+            device = ToRow(device, time.GetUtcNow(), options.Value.OnlineWindow),
+            notes = device.Notes,
+            installationId = device.InstallationId,
+            previousInstallationId = device.PreviousInstallationId,
+            enrolledAt = device.EnrolledAt,
+            credentialIssuedAt = device.CredentialIssuedAt,
+            lastIpAddress = device.LastIpAddress,
+            uptimeSeconds = device.UptimeSeconds,
+            logicalProcessors = device.LogicalProcessors,
+            primaryMacAddress = device.PrimaryMacAddress,
+            softwareCount = device.SoftwareCount,
+            lastTelemetryAt = device.LastTelemetryAt,
+            hardware = hardware is null ? (object?)null : new
+            {
+                collectedAt = hardware.CollectedAt,
+                receivedAt = hardware.ReceivedAt,
+                data = Parse(hardware.Data),
+                issues = Parse(hardware.Issues),
+            },
+            softwareCollectedAt = software?.CollectedAt,
+            softwareIssues = software is null ? (JsonElement?)null : Parse(software.Issues),
+        });
+    }
+
+    private static async Task<IResult> DeviceSoftwareAsync(Guid id, ServerDbContext db, CancellationToken ct)
+    {
+        var software = await db.Inventories.AsNoTracking().FirstOrDefaultAsync(i => i.DeviceId == id && i.Section == "software", ct);
+        if (software is null)
+        {
+            return Results.Ok(new { collectedAt = (DateTimeOffset?)null, applications = Array.Empty<object>() });
+        }
+
+        var data = Parse(software.Data);
+        var apps = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("applications", out var a) && a.ValueKind == JsonValueKind.Array
+            ? a
+            : JsonDocument.Parse("[]").RootElement;
+        return Results.Ok(new { collectedAt = software.CollectedAt, applications = apps });
+    }
+
+    private static async Task<IResult> DeviceTelemetryAsync(Guid id, ServerDbContext db, TimeProvider time, CancellationToken ct, int hours = 24)
+    {
+        hours = Math.Clamp(hours, 1, 24 * 30);
+        var from = time.GetUtcNow().AddHours(-hours);
+        var samples = await db.Telemetry.AsNoTracking()
+            .Where(t => t.DeviceId == id && t.Timestamp >= from)
+            .OrderBy(t => t.Timestamp)
+            .Select(t => new { t.Timestamp, t.CpuPercent, t.MemoryPercent, t.MaxDiskUsagePercent })
+            .ToListAsync(ct);
+
+        // Average into at most MaxChartPoints buckets so long ranges stay light.
+        var bucket = Math.Max(1, (int)Math.Ceiling(samples.Count / (double)MaxChartPoints));
+        var points = samples
+            .Select((s, i) => (s, i))
+            .GroupBy(x => x.i / bucket, x => x.s)
+            .Select(g => new
+            {
+                timestamp = g.Last().Timestamp,
+                cpu = Average(g.Select(s => s.CpuPercent)),
+                memory = Average(g.Select(s => s.MemoryPercent)),
+                disk = Average(g.Select(s => s.MaxDiskUsagePercent)),
+            })
+            .ToList();
+        return Results.Ok(new { hours, points });
+    }
+
+    private static async Task<IResult> DeviceChangesAsync(Guid id, ServerDbContext db, CancellationToken ct, int limit = 200) =>
+        Results.Ok(await RecentChangesQuery(db, id, null).Take(Math.Clamp(limit, 1, 1000)).ToListAsync(ct));
+
+    private static async Task<IResult> ChangesAsync(ServerDbContext db, CancellationToken ct, string? category = null, int limit = 200) =>
+        Results.Ok(await RecentChangesQuery(db, null, Text.Clean(category, 30)).Take(Math.Clamp(limit, 1, 1000)).ToListAsync(ct));
+
+    private static IQueryable<ChangeRow> RecentChangesQuery(ServerDbContext db, Guid? deviceId, string? category)
+    {
+        var changes = db.Changes.AsNoTracking();
+        if (deviceId is { } id)
+        {
+            changes = changes.Where(c => c.DeviceId == id);
+        }
+
+        if (category is not null)
+        {
+            changes = changes.Where(c => c.Category == category);
+        }
+
+        return changes
+            .Join(db.Devices, c => c.DeviceId, d => d.Id, (c, d) => new { Change = c, d.Hostname, d.Location })
+            .OrderByDescending(x => x.Change.DetectedAt)
+            .ThenByDescending(x => x.Change.Id)
+            .Select(x => new ChangeRow(
+                x.Change.Id, x.Change.DeviceId, x.Hostname, x.Location, x.Change.DetectedAt, x.Change.Category, x.Change.ChangeType,
+                x.Change.Subject, x.Change.PreviousValue, x.Change.CurrentValue, x.Change.Summary));
+    }
+
+    public sealed record UpdateDeviceRequest(string? Location, string? Notes);
+
+    private static async Task<IResult> UpdateDeviceAsync(Guid id, [FromBody] UpdateDeviceRequest request, HttpContext http, ServerDbContext db, TimeProvider time)
+    {
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, http.RequestAborted);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        device.Location = Text.Clean(request.Location, 100);
+        device.Notes = request.Notes is null ? null : Text.Clean(request.Notes.Replace("\r\n", " ").Replace('\n', ' '), 2000);
+        db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), "device.updated", device.Hostname, $"Location: {device.Location ?? "(none)"}");
+        await db.SaveChangesAsync(http.RequestAborted);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SetBlockedAsync(Guid id, bool blocked, HttpContext http, ServerDbContext db, TimeProvider time)
+    {
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, http.RequestAborted);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        device.IsBlocked = blocked;
+        db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), blocked ? "device.blocked" : "device.unblocked", device.Hostname);
+        await db.SaveChangesAsync(http.RequestAborted);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> DeleteDeviceAsync(Guid id, HttpContext http, ServerDbContext db, TimeProvider time)
+    {
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, http.RequestAborted);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        db.Devices.Remove(device);
+        db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), "device.deleted", device.Hostname, "Device and its data removed. It enrolls again if it still runs with a valid enrollment code.");
+        await db.SaveChangesAsync(http.RequestAborted);
+        return Results.NoContent();
+    }
+
+    public sealed record SoftwareSummaryRow(string Name, string? Publisher, string? Version, int DeviceCount);
+
+    private static async Task<IResult> SoftwareAsync(ServerDbContext db, CancellationToken ct, string? search = null)
+    {
+        var term = Text.Clean(search, 100);
+        var pattern = term is null ? "%" : $"%{EscapeLike(term)}%";
+        var rows = await db.Database.SqlQuery<SoftwareSummaryRow>($"""
+            SELECT app->>'name' AS "Name", app->>'publisher' AS "Publisher", app->>'version' AS "Version",
+                   count(DISTINCT i.device_id)::int AS "DeviceCount"
+            FROM device_inventory i
+            CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(i.data->'applications') = 'array' THEN i.data->'applications' ELSE '[]'::jsonb END) app
+            WHERE i.section = 'software' AND app->>'name' IS NOT NULL AND app->>'name' ILIKE {pattern} ESCAPE '\'
+            GROUP BY 1, 2, 3
+            ORDER BY 1, 3
+            LIMIT 1000
+            """).ToListAsync(ct);
+        return Results.Ok(rows);
+    }
+
+    public sealed record SoftwareDeviceRow(Guid Id, string Hostname, string? Location, string? Version);
+
+    private static async Task<IResult> SoftwareDevicesAsync(ServerDbContext db, CancellationToken ct, string? name = null)
+    {
+        var exact = Text.Clean(name, 300);
+        if (exact is null)
+        {
+            return Results.BadRequest(new { error = "name is required" });
+        }
+
+        var rows = await db.Database.SqlQuery<SoftwareDeviceRow>($"""
+            SELECT DISTINCT d.id AS "Id", d.hostname AS "Hostname", d.location AS "Location", app->>'version' AS "Version"
+            FROM device_inventory i
+            JOIN devices d ON d.id = i.device_id
+            CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(i.data->'applications') = 'array' THEN i.data->'applications' ELSE '[]'::jsonb END) app
+            WHERE i.section = 'software' AND app->>'name' = {exact}
+            ORDER BY 2
+            """).ToListAsync(ct);
+        return Results.Ok(rows);
+    }
+
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static double? Average(IEnumerable<double?> values)
+    {
+        var known = values.OfType<double>().ToArray();
+        return known.Length == 0 ? null : Math.Round(known.Average(), 1);
+    }
+
+    private static string EscapeLike(string value) =>
+        value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+}
+
+public sealed record DeviceRow(
+    Guid Id,
+    string Hostname,
+    string Status,
+    string? Location,
+    string? Manufacturer,
+    string? Model,
+    string? SerialNumber,
+    string? OsName,
+    string? OsVersion,
+    string? CpuName,
+    long? MemoryTotalBytes,
+    string? IpAddress,
+    string? DiskHealth,
+    double? CpuPercent,
+    double? MemoryPercent,
+    double? MaxDiskUsagePercent,
+    DateTimeOffset? LastSeenAt,
+    DateTimeOffset? LastHeartbeatAt,
+    string AgentVersion,
+    string[] StatusReasons,
+    int PendingQueueItems,
+    int? ClockSkewSeconds);
+
+public sealed record ChangeRow(
+    long Id,
+    Guid DeviceId,
+    string Hostname,
+    string? Location,
+    DateTimeOffset DetectedAt,
+    string Category,
+    string ChangeType,
+    string Subject,
+    string? PreviousValue,
+    string? CurrentValue,
+    string Summary);
