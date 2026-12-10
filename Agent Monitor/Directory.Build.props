@@ -12,7 +12,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
     <!-- Single source of truth for the agent version (reported as AgentVersion). -->
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Company>LabMonitor</Company>
     <Product>LabMonitor Agent</Product>

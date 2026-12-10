@@ -16,6 +16,15 @@ public interface IAgentApiClient
     Task<ApiResult> SendTelemetryAsync(TelemetryReport report, CancellationToken cancellationToken);
 }
 
+/// <summary>Transport for the one-time enrollment exchange. Never throws for network/server problems.</summary>
+public interface IEnrollmentClient
+{
+    Task<EnrollmentResult> EnrollAsync(EnrollmentRequest request, CancellationToken cancellationToken);
+}
+
+/// <param name="Response">Set only when <see cref="ApiResult.IsSuccess"/> and the body passed validation.</param>
+public sealed record EnrollmentResult(ApiResult Result, EnrollmentResponse? Response = null);
+
 public enum ApiOutcome
 {
     /// <summary>Server accepted the payload.</summary>

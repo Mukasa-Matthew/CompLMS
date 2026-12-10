@@ -93,6 +93,28 @@ public sealed class AgentIdentityService(
         }
     }
 
+    public async Task<AgentIdentity> SetDeviceIdAsync(string? deviceId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var current = Current;
+            if (string.Equals(current.DeviceId, deviceId, StringComparison.Ordinal))
+            {
+                return current;
+            }
+
+            var updated = current with { DeviceId = deviceId };
+            await store.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+            _current = updated;
+            return updated;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<string?> TryComputeBindingAsync(CancellationToken cancellationToken)
     {
         try

@@ -1,0 +1,20 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// `npm run dev` proxies API calls to a locally running server (dotnet run, http://localhost:5180).
+export default defineConfig({
+  plugins: [react()],
+  build: {
+    // The ASP.NET host serves this directory in production.
+    outDir: '../api/src/LabMonitor.Server/wwwroot',
+    emptyOutDir: true,
+    sourcemap: false,
+    chunkSizeWarningLimit: 800,
+  },
+  server: {
+    port: 5173,
+    proxy: {
+      '/api': 'http://localhost:5180',
+    },
+  },
+});

@@ -1,0 +1,117 @@
+using System.Threading.RateLimiting;
+using LabMonitor.Server;
+using LabMonitor.Server.Agents;
+using LabMonitor.Server.Dashboard;
+using LabMonitor.Server.Data;
+using LabMonitor.Server.Hosting;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.AddServerHeader = false;
+    // Agents send at most 4 MB of JSON; the limit also caps the size after gzip decompression.
+    kestrel.Limits.MaxRequestBodySize = 8 * 1024 * 1024;
+    kestrel.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(30);
+});
+
+builder.Services.Configure<ServerOptions>(builder.Configuration.GetSection(ServerOptions.SectionName));
+var serverOptions = builder.Configuration.GetSection(ServerOptions.SectionName).Get<ServerOptions>() ?? new ServerOptions();
+
+builder.Services.AddDbContext<ServerDbContext>((services, options) =>
+{
+    var connectionString = services.GetRequiredService<IConfiguration>().GetConnectionString("LabMonitor");
+    options.UseNpgsql(string.IsNullOrWhiteSpace(connectionString)
+        ? throw new InvalidOperationException("ConnectionStrings:LabMonitor is not configured.")
+        : connectionString);
+});
+
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("LabMonitor.Server");
+if (!string.IsNullOrWhiteSpace(serverOptions.KeysDirectory))
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(serverOptions.KeysDirectory));
+}
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(DashboardAuth.ConfigureCookie);
+builder.Services.AddAuthorization();
+builder.Services.AddRequestDecompression();
+builder.Services.AddRateLimiter(limiter =>
+{
+    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    limiter.OnRejected = (context, _) =>
+    {
+        context.HttpContext.Response.Headers.RetryAfter = "60";
+        return ValueTask.CompletedTask;
+    };
+    limiter.AddPolicy(AgentEndpoints.EnrollRateLimitPolicy, http => PerClientIp(http, Options(http).EnrollPermitsPerMinute));
+    limiter.AddPolicy(DashboardAuth.LoginRateLimitPolicy, http => PerClientIp(http, Options(http).LoginPermitsPerMinute));
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHostedService<RetentionService>();
+builder.Services.AddHealthChecks().AddDbContextCheck<ServerDbContext>();
+
+var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers.XContentTypeOptions = "nosniff";
+    headers.XFrameOptions = "DENY";
+    headers["Referrer-Policy"] = "no-referrer";
+    headers.ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+    await next();
+});
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.UseRequestDecompression();
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        // Vite gives assets content-hashed names; index.html must always be revalidated.
+        context.Context.Response.Headers.CacheControl = context.Context.Request.Path.StartsWithSegments("/assets")
+            ? "public, max-age=31536000, immutable"
+            : "no-cache";
+    },
+});
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapHealthChecks("/healthz");
+app.MapAgentEndpoints();
+
+var dashboard = app.MapGroup("/api/ui").RequireAuthorization().AddEndpointFilter<RequestHeaderFilter>();
+dashboard.MapDashboardAuthEndpoints();
+dashboard.MapDashboardEndpoints();
+dashboard.MapAdminEndpoints();
+
+// Unknown API routes must never fall through to index.html: agents treat any 2xx as delivered.
+app.Map("/api/{**rest}", () => Results.NotFound());
+app.MapFallbackToFile("index.html", new StaticFileOptions
+{
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+});
+
+await DatabaseInitializer.InitializeAsync(app.Services, app.Lifetime.ApplicationStopping);
+await app.RunAsync();
+
+static ServerOptions Options(HttpContext http) => http.RequestServices.GetRequiredService<IOptions<ServerOptions>>().Value;
+
+static RateLimitPartition<string> PerClientIp(HttpContext http, int permitsPerMinute) =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permitsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+
+public partial class Program;

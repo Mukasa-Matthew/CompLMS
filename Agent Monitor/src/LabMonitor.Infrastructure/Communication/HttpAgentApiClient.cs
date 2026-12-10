@@ -25,7 +25,7 @@ public sealed class HttpAgentApiClient(
     IDeviceCredentialProvider credentials,
     AgentRuntimeInfo runtime,
     TimeProvider timeProvider,
-    ILogger<HttpAgentApiClient> logger) : IAgentApiClient
+    ILogger<HttpAgentApiClient> logger) : IAgentApiClient, IEnrollmentClient
 {
     public const string HttpClientName = "LabMonitorApi";
     public const int MaxResponseBytes = 64 * 1024;
@@ -34,13 +34,31 @@ public sealed class HttpAgentApiClient(
     private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromHours(1);
 
     public Task<ApiResult> SendHeartbeatAsync(HeartbeatRequest request, CancellationToken cancellationToken) =>
-        PostAsync(ApiRoutes.Heartbeat, request, cancellationToken);
+        PostAsync(ApiRoutes.Heartbeat, request, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
 
     public Task<ApiResult> SendInventoryAsync(InventoryReport report, CancellationToken cancellationToken) =>
-        PostAsync(ApiRoutes.Inventory, report, cancellationToken);
+        PostAsync(ApiRoutes.Inventory, report, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
 
     public Task<ApiResult> SendTelemetryAsync(TelemetryReport report, CancellationToken cancellationToken) =>
-        PostAsync(ApiRoutes.Telemetry, report, cancellationToken);
+        PostAsync(ApiRoutes.Telemetry, report, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
+
+    public async Task<EnrollmentResult> EnrollAsync(EnrollmentRequest request, CancellationToken cancellationToken)
+    {
+        EnrollmentResponse? response = null;
+        var result = await PostAsync(
+            ApiRoutes.Enroll,
+            request,
+            authenticate: false,
+            async (http, status, ct) =>
+            {
+                response = await ReadEnrollmentResponseAsync(http, ct).ConfigureAwait(false);
+                return response is null
+                    ? ApiResult.Transient("Server returned an invalid enrollment response", status)
+                    : ApiResult.Success(status);
+            },
+            cancellationToken).ConfigureAwait(false);
+        return new EnrollmentResult(result, result.IsSuccess ? response : null);
+    }
 
     /// <summary>Base URL with a guaranteed trailing slash, or null when not configured/invalid.</summary>
     public static Uri? ResolveBaseUri(string? serverUrl)
@@ -53,7 +71,12 @@ public sealed class HttpAgentApiClient(
         return uri.AbsoluteUri.EndsWith('/') ? uri : new Uri(uri.AbsoluteUri + "/");
     }
 
-    private async Task<ApiResult> PostAsync<T>(string route, T payload, CancellationToken cancellationToken)
+    private async Task<ApiResult> PostAsync<T>(
+        string route,
+        T payload,
+        bool authenticate,
+        Func<HttpResponseMessage, int, CancellationToken, Task<ApiResult>> onSuccess,
+        CancellationToken cancellationToken)
     {
         var agent = options.Value;
         var baseUri = ResolveBaseUri(agent.ServerUrl);
@@ -74,7 +97,7 @@ public sealed class HttpAgentApiClient(
         };
         request.Headers.Add("X-LabMonitor-Agent-Version", runtime.AgentVersion);
 
-        var credential = await credentials.GetAsync(cancellationToken).ConfigureAwait(false);
+        var credential = authenticate ? await credentials.GetAsync(cancellationToken).ConfigureAwait(false) : null;
         if (credential is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue(credential.Scheme, credential.Token);
@@ -92,8 +115,7 @@ public sealed class HttpAgentApiClient(
             switch (outcome)
             {
                 case ApiOutcome.Success:
-                    var ack = await ReadAcknowledgementAsync(response, cancellationToken).ConfigureAwait(false);
-                    return ApiResult.Success(status, ack);
+                    return await onSuccess(response, status, cancellationToken).ConfigureAwait(false);
                 case ApiOutcome.AuthenticationFailure:
                     return new ApiResult(ApiOutcome.AuthenticationFailure, status, GetRetryAfter(response), $"HTTP {status}: device not authorized");
                 case ApiOutcome.Rejected:
@@ -139,46 +161,21 @@ public sealed class HttpAgentApiClient(
         return content;
     }
 
+    private async Task<ApiResult> ReadAcknowledgementResultAsync(HttpResponseMessage response, int status, CancellationToken cancellationToken) =>
+        ApiResult.Success(status, await ReadAcknowledgementAsync(response, cancellationToken).ConfigureAwait(false));
+
     /// <summary>Reads and validates an optional JSON acknowledgement; anything unexpected is ignored, not trusted.</summary>
     private async Task<ServerAcknowledgement?> ReadAcknowledgementAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var contentType = response.Content.Headers.ContentType?.MediaType;
-        if (response.StatusCode == HttpStatusCode.NoContent
-            || contentType is null
-            || !contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
+        var body = await ReadJsonBodyAsync(response, cancellationToken).ConfigureAwait(false);
+        if (body is null)
         {
-            return null;
-        }
-
-        if (response.Content.Headers.ContentLength > MaxResponseBytes)
-        {
-            logger.LogWarning("Ignoring oversized server response ({Length} bytes).", response.Content.Headers.ContentLength);
             return null;
         }
 
         try
         {
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var buffer = new byte[MaxResponseBytes + 1];
-            var total = 0;
-            int read;
-            while (total < buffer.Length && (read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-            }
-
-            if (total > MaxResponseBytes)
-            {
-                logger.LogWarning("Ignoring oversized server response (> {Limit} bytes).", MaxResponseBytes);
-                return null;
-            }
-
-            if (total == 0)
-            {
-                return null;
-            }
-
-            var ack = JsonSerializer.Deserialize<ServerAcknowledgement>(buffer.AsSpan(0, total), AgentJson.Options);
+            var ack = JsonSerializer.Deserialize<ServerAcknowledgement>(body, AgentJson.Options);
             if (ack?.ServerTimeUtc is { } serverTime)
             {
                 var skew = serverTime - timeProvider.GetUtcNow();
@@ -195,6 +192,71 @@ public sealed class HttpAgentApiClient(
             logger.LogWarning("Server returned malformed JSON acknowledgement: {Reason}", TextNormalizer.ForLog(ex.Message));
             return null;
         }
+    }
+
+    private async Task<EnrollmentResponse?> ReadEnrollmentResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var body = await ReadJsonBodyAsync(response, cancellationToken).ConfigureAwait(false);
+        if (body is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var parsed = EnrollmentResponseValidator.Validate(JsonSerializer.Deserialize<EnrollmentResponse>(body, AgentJson.Options));
+            if (parsed is null)
+            {
+                logger.LogWarning("Server enrollment response is missing fields or contains invalid values; it was ignored.");
+            }
+
+            return parsed;
+        }
+        catch (JsonException)
+        {
+            // The message could echo part of the body, which may contain the credential.
+            logger.LogWarning("Server returned malformed JSON in the enrollment response.");
+            return null;
+        }
+        finally
+        {
+            Array.Clear(body);
+        }
+    }
+
+    /// <returns>The JSON body, or null when it is empty, not JSON or larger than <see cref="MaxResponseBytes"/>.</returns>
+    private async Task<byte[]?> ReadJsonBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var contentType = response.Content.Headers.ContentType?.MediaType;
+        if (response.StatusCode == HttpStatusCode.NoContent
+            || contentType is null
+            || !contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (response.Content.Headers.ContentLength > MaxResponseBytes)
+        {
+            logger.LogWarning("Ignoring oversized server response ({Length} bytes).", response.Content.Headers.ContentLength);
+            return null;
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var buffer = new byte[MaxResponseBytes + 1];
+        var total = 0;
+        int read;
+        while (total < buffer.Length && (read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            total += read;
+        }
+
+        if (total > MaxResponseBytes)
+        {
+            logger.LogWarning("Ignoring oversized server response (> {Limit} bytes).", MaxResponseBytes);
+            return null;
+        }
+
+        return total == 0 ? null : buffer[..total];
     }
 
     private TimeSpan? GetRetryAfter(HttpResponseMessage response)

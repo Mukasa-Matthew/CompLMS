@@ -48,6 +48,28 @@ public sealed class SecurityHardeningTests : IDisposable
     }
 
     [Fact]
+    public async Task Dpapi_enrollment_code_store_round_trips_without_plain_text()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("DPAPI is Windows-only; run this test on Windows.");
+            return;
+        }
+
+        const string code = "K7QM-2XRP-9TWD-HC4B";
+        var store = new DpapiEnrollmentCodeStore(_temp.Paths, NullLogger<DpapiEnrollmentCodeStore>.Instance);
+        Assert.Null(await store.GetAsync(Ct));
+
+        await store.SaveAsync(code.ToLowerInvariant(), Ct);
+
+        Assert.Equal(code, await new DpapiEnrollmentCodeStore(_temp.Paths, NullLogger<DpapiEnrollmentCodeStore>.Instance).GetAsync(Ct));
+        Assert.DoesNotContain(code, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(store.FilePath, Ct)), StringComparison.Ordinal);
+
+        await File.WriteAllBytesAsync(store.FilePath, [1, 2, 3], Ct);
+        Assert.Null(await store.GetAsync(Ct));
+    }
+
+    [Fact]
     public async Task Dpapi_store_never_writes_the_token_in_plain_text()
     {
         if (!OperatingSystem.IsWindows())

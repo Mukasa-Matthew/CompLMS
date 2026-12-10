@@ -4,6 +4,7 @@ internal enum AgentCommand
 {
     Run,
     Collect,
+    SetEnrollmentCode,
     Help,
     Version,
 }
@@ -28,6 +29,7 @@ internal sealed record AgentCommandLine(
           LabMonitor.Agent.exe --no-send             Run interactively, collect on schedule, never contact the server
           LabMonitor.Agent.exe --collect             Collect everything once, print JSON, exit (never sends)
           LabMonitor.Agent.exe --collect --output <file.json>
+          LabMonitor.Agent.exe --set-enrollment-code Store the site enrollment code (read from standard input), exit
           LabMonitor.Agent.exe --version
           LabMonitor.Agent.exe --help
 
@@ -54,6 +56,9 @@ internal sealed record AgentCommandLine(
             {
                 case "--collect":
                     command = AgentCommand.Collect;
+                    break;
+                case "--set-enrollment-code":
+                    command = AgentCommand.SetEnrollmentCode;
                     break;
                 case "--no-send":
                     noSend = true;
@@ -94,6 +99,11 @@ internal sealed record AgentCommandLine(
         if (output is not null && command != AgentCommand.Collect)
         {
             return Failed("--output can only be used with --collect.");
+        }
+
+        if (noSend && command == AgentCommand.SetEnrollmentCode)
+        {
+            return Failed("--no-send cannot be combined with --set-enrollment-code.");
         }
 
         return new AgentCommandLine(command, noSend, output, environment, configArgs, null);

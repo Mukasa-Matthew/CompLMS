@@ -19,6 +19,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<PayloadFactory>();
         services.AddSingleton<HeartbeatService>();
         services.AddSingleton<ConnectionHealth>();
+        services.AddSingleton<DeviceEnrollmentService>();
         services.AddSingleton<DeliverySignal>();
         services.AddSingleton<OutboundDispatcher>();
         services.AddSingleton<InventoryCoordinator>();

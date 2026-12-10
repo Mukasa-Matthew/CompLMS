@@ -34,7 +34,7 @@ $ConfigFile = Join-Path $DataDir 'config\agent.json'
 $ReportDir = 'C:\Temp'
 $ReportFile = Join-Path $ReportDir 'labmonitor-service-check.txt'
 $DevCertFile = Join-Path $FilesDir 'labmonitor-dev.crt'
-$DevCertSubject = 'CN=LabMonitor Dev Receiver'
+$DevCertSubject = 'CN=LabMonitor Test CA'
 
 function Test-Administrator {
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -118,6 +118,20 @@ function Get-ConfiguredServerUrl {
 function Invoke-Install {
     if (-not $ServerUrl) { throw 'No test server URL was given (see 2-Install-Service.cmd).' }
 
+    Write-Step 'Entering the enrollment code'
+    Write-Host '  Create or copy a code from LabMonitor dashboard > Settings > Enrollment codes.'
+    $secureCode = Read-Host '  Enrollment code (input is hidden)' -AsSecureString
+    $codePointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureCode)
+    try {
+        $enrollmentCode = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($codePointer)
+    }
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($codePointer)
+    }
+    if ([string]::IsNullOrWhiteSpace($enrollmentCode)) {
+        throw 'An enrollment code is required for this test server.'
+    }
+
     Write-Step 'Unblocking package files'
     Get-ChildItem -LiteralPath $PackageDir -Recurse -File | Unblock-File
 
@@ -137,7 +151,8 @@ function Invoke-Install {
     }
 
     Write-Step 'Installing the LabMonitor Agent service'
-    & (Join-Path $FilesDir 'install-service.ps1') -SourcePath $FilesDir -ServerUrl $ServerUrl
+    & (Join-Path $FilesDir 'install-service.ps1') -SourcePath $FilesDir -ServerUrl $ServerUrl -EnrollmentCode $enrollmentCode
+    $enrollmentCode = $null
 
     Write-Step 'Waiting 60 seconds for the first heartbeat and inventory'
     for ($remaining = 60; $remaining -gt 0; $remaining -= 10) {

@@ -10,6 +10,8 @@
       (plus the service's own SID when -Account VirtualAccount), resetting any pre-existing
       permissions or ownership so lab users cannot tamper with configuration or identity.
     - Writes or updates config\agent.json with the server URL (no secrets are stored).
+    - Optionally stores the site enrollment code, encrypted with DPAPI, so the device can obtain
+      its own credential from the server on first contact.
     - Registers the service LabMonitorAgent ("Lab Monitor Agent"), automatic start, with
       restart-on-failure recovery actions, then starts it.
     Running it again upgrades in place; the installation identity and queued data are kept.
@@ -22,13 +24,18 @@
     Central server base URL, e.g. https://labmonitor.school.local/. Must be https (http only
     for localhost with -Environment Development). Omit to keep the existing configuration.
 
+.PARAMETER EnrollmentCode
+    Site enrollment code created in the LabMonitor dashboard (Settings > Enrollment codes),
+    e.g. K7QM-2XRP-9TWD-HC4B. Exchanged once for this device's own credential. Omit to keep
+    the existing code (or to run without enrollment against a server that does not need it).
+
 .PARAMETER Account
     LocalSystem (default): full inventory, including per-user installed software.
     VirtualAccount: runs as NT SERVICE\LabMonitorAgent (least privilege). Per-user software
     of other users and some storage health data may be unavailable.
 
 .EXAMPLE
-    .\install-service.ps1 -ServerUrl https://labmonitor.school.local/
+    .\install-service.ps1 -ServerUrl https://labmonitor.school.local/ -EnrollmentCode K7QM-2XRP-9TWD-HC4B
 
 .EXAMPLE
     .\install-service.ps1 -ServerUrl http://localhost:5080/ -Environment Development
@@ -38,6 +45,8 @@ param(
     [string] $SourcePath,
     [string] $InstallPath = (Join-Path $env:ProgramFiles 'LabMonitor\Agent'),
     [string] $ServerUrl,
+    [ValidatePattern('^[A-Za-z0-9\- ]{8,64}$')]
+    [string] $EnrollmentCode,
     [ValidateSet('LocalSystem', 'VirtualAccount')]
     [string] $Account = 'LocalSystem',
     [ValidateSet('Production', 'Development')]
@@ -67,6 +76,17 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) {
         throw "$FilePath $($Arguments -join ' ') failed (exit $LASTEXITCODE): $output"
     }
+}
+
+function Set-EnrollmentCode {
+    param([string] $Exe, [string] $Code)
+    # Passed on standard input so the code never appears in a process command line.
+    $ErrorActionPreference = 'Continue'
+    $output = $Code | & $Exe --set-enrollment-code --environment $Environment 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        throw "Storing the enrollment code failed (exit $LASTEXITCODE): $output"
+    }
+    Write-Host 'Enrollment code stored (DPAPI protected).'
 }
 
 function Test-ServerUrl {
@@ -211,6 +231,9 @@ if ($ServerUrl) {
 }
 elseif (-not (Test-Path -LiteralPath $ConfigFile)) {
     Write-Warning "No ServerUrl given and no configuration exists. The agent will collect and queue data locally until Agent:ServerUrl is set in $ConfigFile."
+}
+if ($EnrollmentCode) {
+    Set-EnrollmentCode -Exe $exePath -Code $EnrollmentCode
 }
 
 # --- Start -----------------------------------------------------------------------------------

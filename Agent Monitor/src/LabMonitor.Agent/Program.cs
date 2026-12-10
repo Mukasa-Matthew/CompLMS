@@ -55,6 +55,11 @@ try
         return await CollectCommand.RunAsync(host, cli.OutputPath, CancellationToken.None);
     }
 
+    if (cli.Command == AgentCommand.SetEnrollmentCode)
+    {
+        return await EnrollmentCodeCommand.RunAsync(host, Console.In, CancellationToken.None);
+    }
+
     await host.RunAsync();
 
     // Workers set a non-zero exit code on fatal errors so the Service Control Manager

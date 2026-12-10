@@ -1,6 +1,8 @@
 using LabMonitor.Core.Configuration;
 using LabMonitor.Core.Contracts;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using LabMonitor.Core.Identity;
 
 namespace LabMonitor.Core.Inventory;
 
@@ -12,7 +14,9 @@ public sealed record InventoryBaseline<TProfile>(
     Guid InstallationId,
     string Fingerprint,
     DateTimeOffset DeliveredAtUtc,
-    TProfile Profile);
+    TProfile Profile,
+    string? ServerUrl = null,
+    string? DeviceId = null);
 
 public interface IInventoryBaselineStore
 {
@@ -29,6 +33,8 @@ public interface IInventoryBaselineStore
 public sealed class InventoryBaselineUpdater(
     IInventoryBaselineStore store,
     AgentRuntimeInfo runtime,
+    IOptions<AgentOptions> options,
+    IAgentIdentityProvider identity,
     TimeProvider timeProvider,
     ILogger<InventoryBaselineUpdater> logger) : Services.IInventoryDeliveryListener
 {
@@ -44,17 +50,21 @@ public sealed class InventoryBaselineUpdater(
         if (report.Section == InventorySection.Hardware && report.Hardware is not null)
         {
             var existing = await store.LoadHardwareAsync(cancellationToken).ConfigureAwait(false);
-            var fallback = existing?.InstallationId == report.InstallationId ? existing.Profile : null;
+            var fallback = existing?.InstallationId == report.InstallationId
+                && existing.ServerUrl == options.Value.ServerUrl?.TrimEnd('/')
+                && existing.DeviceId == identity.Current.DeviceId ? existing.Profile : null;
             var profile = InventoryProjection.WithFallback(InventoryProjection.ToProfile(report.Hardware), fallback);
             await store.SaveHardwareAsync(
-                new InventoryBaseline<HardwareProfile>(report.InstallationId, InventoryFingerprint.Compute(profile), now, profile),
+                new InventoryBaseline<HardwareProfile>(report.InstallationId, InventoryFingerprint.Compute(profile), now, profile,
+                    options.Value.ServerUrl?.TrimEnd('/'), identity.Current.DeviceId),
                 cancellationToken).ConfigureAwait(false);
         }
         else if (report.Section == InventorySection.Software && report.Software is not null)
         {
             var profile = InventoryProjection.ToProfile(report.Software);
             await store.SaveSoftwareAsync(
-                new InventoryBaseline<SoftwareProfile>(report.InstallationId, InventoryFingerprint.Compute(profile), now, profile),
+                new InventoryBaseline<SoftwareProfile>(report.InstallationId, InventoryFingerprint.Compute(profile), now, profile,
+                    options.Value.ServerUrl?.TrimEnd('/'), identity.Current.DeviceId),
                 cancellationToken).ConfigureAwait(false);
         }
         else
