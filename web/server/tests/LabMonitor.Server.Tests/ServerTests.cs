@@ -51,6 +51,22 @@ public class ServerTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", enrollmentJson.GetProperty("credential").GetString());
         var authorized = await client.PostAsJsonAsync("/api/v1/agents/heartbeat", heartbeat, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
+        var ct = TestContext.Current.CancellationToken;
+        var report = new
+        {
+            reportId = Guid.NewGuid(), installationId, section = "software", collectedAtUtc = DateTimeOffset.UtcNow,
+            hostname = "test-pc", software = new { applications = Array.Empty<object>() },
+            changes = new[] { new { category = "software", changeType = "changed", subject = "Pilot App",
+                previousValue = "1.0", currentValue = "2.0", summary = "Pilot App updated" } }
+        };
+        using var inventory = await client.PostAsJsonAsync("/api/v1/agents/inventory", report, ct);
+        Assert.Equal(HttpStatusCode.OK, inventory.StatusCode);
+        var history = await client.GetFromJsonAsync<JsonElement>("/api/ui/software/history?computer=TEST&application=PILOT", ct);
+        var row = Assert.Single(history.GetProperty("rows").EnumerateArray());
+        Assert.Equal("1.0", row.GetProperty("previousValue").GetString());
+        Assert.Equal("2.0", row.GetProperty("currentValue").GetString());
+        var excluded = await client.GetFromJsonAsync<JsonElement>("/api/ui/software/history?computer=other", ct);
+        Assert.Empty(excluded.GetProperty("rows").EnumerateArray());
         var limited = await client.PostAsJsonAsync("/api/ui/auth/login", new { username = "admin", password }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
     }

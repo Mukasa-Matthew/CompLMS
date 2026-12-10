@@ -3,6 +3,7 @@ import type { SoftwareSummary } from '../api';
 import { Empty, ErrorAlert, Loading, Panel } from '../components/common';
 import { useApi } from '../hooks';
 import { link } from '../router';
+import { SoftwareHistory } from './SoftwareHistory';
 
 type SoftwareDevice = { id: string; hostname: string; location: string | null; version: string | null };
 
@@ -15,7 +16,8 @@ export function Software() {
   return <><div className="page-header"><div><h1>Software inventory</h1><p>Find an application and see exactly which computers have it installed.</p></div></div><ErrorAlert message={error} />
     <Panel><div className="toolbar"><input type="search" placeholder="Search software" value={search} onChange={e => setSearch(e.target.value)} /></div>
       {!data ? <Loading /> : data.length === 0 ? <Empty title="No software found" /> : <div className="table-wrap"><table><thead><tr><th>Application</th><th>Publisher</th><th>Version</th><th>Computers</th><th></th></tr></thead><tbody>{data.map((app, i) => <tr key={`${app.name}-${app.version}-${i}`}><td className="strong">{app.name}</td><td>{app.publisher ?? '—'}</td><td>{app.version ?? '—'}</td><td><span className="badge blue">{app.deviceCount}</span></td><td className="num"><button className="small" onClick={() => setSelected(app.name)}>View computers</button></td></tr>)}</tbody></table></div>}</Panel>
-    {selected && <SoftwareComputers name={selected} close={() => setSelected(undefined)} />}</>;
+    {selected && <SoftwareComputers name={selected} close={() => setSelected(undefined)} />}
+    <SoftwareHistory /></>;
 }
 
 function SoftwareComputers({ name, close }: { name: string; close: () => void }) {

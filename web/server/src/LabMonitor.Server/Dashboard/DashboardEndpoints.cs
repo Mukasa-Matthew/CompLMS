@@ -24,6 +24,7 @@ public static class DashboardEndpoints
         api.MapPost("/devices/{id:guid}/unblock", (Guid id, HttpContext http, ServerDbContext db, TimeProvider time) => SetBlockedAsync(id, false, http, db, time));
         api.MapDelete("/devices/{id:guid}", DeleteDeviceAsync);
         api.MapGet("/changes", ChangesAsync);
+        api.MapGet("/software/history", SoftwareHistoryAsync);
         api.MapGet("/software", SoftwareAsync);
         api.MapGet("/software/devices", SoftwareDevicesAsync);
     }
@@ -189,7 +190,17 @@ public static class DashboardEndpoints
     private static async Task<IResult> ChangesAsync(ServerDbContext db, CancellationToken ct, string? category = null, int limit = 200) =>
         Results.Ok(await RecentChangesQuery(db, null, Text.Clean(category, 30)).Take(Math.Clamp(limit, 1, 1000)).ToListAsync(ct));
 
-    private static IQueryable<ChangeRow> RecentChangesQuery(ServerDbContext db, Guid? deviceId, string? category)
+    private static async Task<IResult> SoftwareHistoryAsync(ServerDbContext db, CancellationToken ct,
+        string? computer = null, string? application = null, int offset = 0)
+    {
+        var rows = RecentChangesQuery(db, null, "software", Text.Clean(computer, 255), Text.Clean(application, 200));
+        var page = await rows
+            .Skip(Math.Max(0, offset)).Take(51).ToListAsync(ct);
+        return Results.Ok(new { rows = page.Take(50), hasMore = page.Count > 50 });
+    }
+
+    private static IQueryable<ChangeRow> RecentChangesQuery(ServerDbContext db, Guid? deviceId, string? category,
+        string? computer = null, string? application = null)
     {
         var changes = db.Changes.AsNoTracking();
         if (deviceId is { } id)
@@ -202,8 +213,12 @@ public static class DashboardEndpoints
             changes = changes.Where(c => c.Category == category);
         }
 
-        return changes
-            .Join(db.Devices, c => c.DeviceId, d => d.Id, (c, d) => new { Change = c, d.Hostname, d.Location })
+        var joined = changes.Join(db.Devices, c => c.DeviceId, d => d.Id, (c, d) => new { Change = c, d.Hostname, d.Location });
+        if (computer is not null)
+            joined = joined.Where(x => x.Hostname.ToLower().Contains(computer.ToLower()));
+        if (application is not null)
+            joined = joined.Where(x => x.Change.Subject.ToLower().Contains(application.ToLower()));
+        return joined
             .OrderByDescending(x => x.Change.DetectedAt)
             .ThenByDescending(x => x.Change.Id)
             .Select(x => new ChangeRow(
