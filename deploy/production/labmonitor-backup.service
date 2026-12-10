@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the LabMonitor database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/labmonitor-backup
+UMask=0077
