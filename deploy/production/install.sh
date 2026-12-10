@@ -32,7 +32,7 @@ runuser -u postgres -- createuser labmonitor
   setsid --wait runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -c '\password labmonitor'
 runuser -u postgres -- createdb --owner=labmonitor labmonitor
 useradd --system --user-group --home-dir /var/lib/labmonitor --shell /usr/sbin/nologin labmonitor
-install -d -o labmonitor -g labmonitor -m 0700 /var/lib/labmonitor/keys
+install -d -o labmonitor -g labmonitor -m 0700 /var/lib/labmonitor /var/lib/labmonitor/keys
 cp -a ./publish /opt/labmonitor
 chown -R root:root /opt/labmonitor
 chmod -R a+rX,go-w /opt/labmonitor
