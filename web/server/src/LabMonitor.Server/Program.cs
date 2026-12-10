@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using System.Net;
 using LabMonitor.Server;
 using LabMonitor.Server.Agents;
 using LabMonitor.Server.Dashboard;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,6 +41,15 @@ if (!string.IsNullOrWhiteSpace(serverOptions.KeysDirectory))
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(DashboardAuth.ConfigureCookie);
 builder.Services.AddAuthorization();
 builder.Services.AddRequestDecompression();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+    options.KnownProxies.Add(IPAddress.Loopback);
+    options.KnownProxies.Add(IPAddress.IPv6Loopback);
+    options.ForwardLimit = 1;
+});
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -56,6 +67,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<ServerDbContext>();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
