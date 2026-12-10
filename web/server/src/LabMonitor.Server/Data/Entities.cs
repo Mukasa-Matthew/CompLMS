@@ -3,6 +3,7 @@ namespace LabMonitor.Server.Data;
 /// <summary>An enrolled lab computer. Identified by its server-issued <see cref="Id"/>, never by hardware.</summary>
 public sealed class Device
 {
+    public int? ReportedScanSeconds { get; set; }
     public Guid Id { get; set; }
 
     public Guid InstallationId { get; set; }

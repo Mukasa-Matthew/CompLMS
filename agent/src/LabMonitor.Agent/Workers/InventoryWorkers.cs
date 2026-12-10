@@ -27,6 +27,7 @@ internal sealed class HardwareInventoryWorker(
 /// <summary>Software inventory every SoftwareInventoryInterval; offset from hardware so collectors never overlap at startup.</summary>
 internal sealed class SoftwareInventoryWorker(
     InventoryCoordinator coordinator,
+    SoftwareScanPolicy policy,
     IOptions<AgentOptions> options,
     TimeProvider timeProvider,
     IHostApplicationLifetime lifetime,
@@ -34,7 +35,15 @@ internal sealed class SoftwareInventoryWorker(
 {
     protected override string Name => "Software inventory";
 
-    protected override TimeSpan Interval => options.Value.SoftwareInventoryInterval;
+    protected override TimeSpan Interval => policy.Interval;
+
+    protected override async Task<bool> WaitForNextAsync(PeriodicTimer timer, CancellationToken token)
+    {
+        var start = TimeProvider.GetTimestamp();
+        while (Interval - TimeProvider.GetElapsedTime(start) is var remaining && remaining > TimeSpan.Zero)
+            await Task.Delay(remaining < TimeSpan.FromMinutes(1) ? remaining : TimeSpan.FromMinutes(1), TimeProvider, token);
+        return true;
+    }
 
     protected override TimeSpan InitialDelay { get; } = TimeSpan.FromSeconds(20) + Jitter(options.Value.StartupJitter);
 

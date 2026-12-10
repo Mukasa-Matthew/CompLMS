@@ -6,6 +6,7 @@ namespace LabMonitor.Server.Data;
 public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) : DbContext(options)
 {
     public DbSet<Device> Devices => Set<Device>();
+    public DbSet<GroupScanPolicy> ScanPolicies => Set<GroupScanPolicy>();
 
     public DbSet<DeviceInventory> Inventories => Set<DeviceInventory>();
 

@@ -16,9 +16,28 @@ public static class AdminEndpoints
         api.MapPost("/users", CreateUserAsync);
         api.MapDelete("/users/{id:guid}", DeleteUserAsync);
         api.MapGet("/audit", AuditAsync);
+        api.MapGet("/scan-settings", async (ServerDbContext db, CancellationToken ct) =>
+            Results.Ok(await db.Devices.OrderBy(d => d.Location).ThenBy(d => d.Hostname).Select(d => new {
+                d.Id, d.Hostname, d.Location, d.ReportedScanSeconds, d.LastHeartbeatAt,
+                minutes = db.ScanPolicies.Where(p => p.Location == d.Location).Select(p => (int?)p.Minutes).FirstOrDefault()
+            }).ToListAsync(ct)));
+        api.MapPost("/scan-settings", async (ScanRequest request, ServerDbContext db, HttpContext http, TimeProvider time) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Location) || request.Location.Length > 100 ||
+                request.Minutes is not (0 or 15 or 30 or 60 or 360)) return Results.BadRequest();
+            var policy = await db.ScanPolicies.FindAsync([request.Location], http.RequestAborted);
+            if (policy is null && request.Minutes > 0)
+                db.ScanPolicies.Add(new GroupScanPolicy { Location = request.Location, Minutes = request.Minutes });
+            else if (policy is not null && request.Minutes == 0) db.ScanPolicies.Remove(policy);
+            else if (policy is not null) policy.Minutes = request.Minutes;
+            db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), "group.scan-setting", request.Location, request.Minutes.ToString());
+            await db.SaveChangesAsync(http.RequestAborted);
+            return Results.NoContent();
+        });
     }
 
     public sealed record CreateCodeRequest(string? Label, int? ExpiresInDays);
+    public sealed record ScanRequest(string Location, int Minutes);
 
     private static async Task<IResult> ListCodesAsync(ServerDbContext db, TimeProvider time, CancellationToken ct)
     {

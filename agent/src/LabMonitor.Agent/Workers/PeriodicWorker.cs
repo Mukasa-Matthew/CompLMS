@@ -20,6 +20,8 @@ internal abstract class PeriodicWorker(TimeProvider timeProvider, IHostApplicati
     protected TimeProvider TimeProvider => timeProvider;
 
     protected abstract Task RunOnceAsync(CancellationToken cancellationToken);
+    protected virtual Task<bool> WaitForNextAsync(PeriodicTimer timer, CancellationToken token) =>
+        timer.WaitForNextTickAsync(token).AsTask();
 
     protected sealed override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,7 +47,7 @@ internal abstract class PeriodicWorker(TimeProvider timeProvider, IHostApplicati
                     logger.LogError(ex, "{Worker} iteration failed; retrying at the next interval.", Name);
                 }
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+            while (await WaitForNextAsync(timer, stoppingToken).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

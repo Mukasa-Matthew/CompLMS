@@ -132,6 +132,13 @@ public static class AgentEndpoints
         var now = time.GetUtcNow();
         UpdateHeader(device, request.Hostname, request.AgentVersion);
         device.LastHeartbeatAt = now;
+        device.ReportedScanSeconds = int.TryParse(http.Request.Headers["X-LabMonitor-Scan-Seconds"], out var seconds)
+            && seconds is >= 60 and <= 604800 ? seconds : null;
+        if (device.ReportedScanSeconds.HasValue)
+        {
+            var policy = await db.ScanPolicies.FindAsync([device.Location ?? ""], http.RequestAborted);
+            http.Response.Headers["X-LabMonitor-Scan-Minutes"] = (policy?.Minutes ?? 0).ToString();
+        }
         device.ClockSkewSeconds = request.TimestampUtc is { } sent
             ? (int)Math.Clamp((sent - now).TotalSeconds, int.MinValue, int.MaxValue)
             : null;
