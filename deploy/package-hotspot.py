@@ -13,7 +13,7 @@ destination = Path(sys.argv[1])
 destination.mkdir(parents=True, exist_ok=False)
 files = destination / 'files'
 files.mkdir()
-agent = root / 'Agent Monitor'
+agent = root / 'agent'
 helper = agent / 'deploy/windows-test'
 for path in helper.glob('*.cmd'):
     shutil.copy2(path, destination / path.name)

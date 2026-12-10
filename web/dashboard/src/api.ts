@@ -57,7 +57,7 @@ export interface CollectionIssue {
   message: string;
 }
 
-/** Hardware section exactly as the agent reports it (see Agent Monitor/docs/telemetry.md). */
+/** Hardware section exactly as the agent reports it (see agent/docs/telemetry.md). */
 export interface Hardware {
   computer?: {
     hostname?: string;
