@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   build: {
     // The ASP.NET host serves this directory in production.
-    outDir: '../api/src/LabMonitor.Server/wwwroot',
+    outDir: '../server/src/LabMonitor.Server/wwwroot',
     emptyOutDir: true,
     sourcemap: false,
     chunkSizeWarningLimit: 800,

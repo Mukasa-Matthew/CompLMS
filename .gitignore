@@ -7,12 +7,12 @@
 # .NET build output
 **/bin/
 **/obj/
-api/publish/
+web/server/publish/
 
 # Node/Vite build output
 **/node_modules/
-ui/dist/
-ui/.vite/
+web/dashboard/dist/
+web/dashboard/.vite/
 
 # Editor and operating-system files
 .vs/

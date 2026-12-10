@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace LabMonitor.Server.Agents;
 
-// Payloads sent by LabMonitor Agent (see Agent Monitor/docs/telemetry.md). Unknown properties
+// Payloads sent by LabMonitor Agent (see agent/docs/telemetry.md). Unknown properties
 // are ignored so newer agents keep working; the inventory sections are stored as received.
 
 public sealed record EnrollRequest(

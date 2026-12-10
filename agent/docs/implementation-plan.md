@@ -13,7 +13,7 @@ of the Windows endpoint agent.
 | Build machine | Ubuntu 26.04 (Linux). No .NET SDK installed; .NET 10 SDK 10.0.401 installed user-locally (`~/.dotnet`). |
 | Consequence | The solution is built and unit-tested on Linux. Windows-only code (WMI, registry, SCM, DPAPI, ACLs) compiles everywhere but can only be *executed* on Windows. Windows runtime behaviour must be verified on a Windows 10/11 test machine (see [section 8](#8-windows-acceptance-test)). |
 
-The agent solution lives in `Agent Monitor/`; the Git repository root is the
+The agent solution lives in `agent/`; the Git repository root is the
 workspace root so the future server/dashboard can live alongside it.
 
 ## 2. Platform and dependency decisions
@@ -61,7 +61,7 @@ Deliberately **not** used:
 ## 3. Solution structure
 
 ```
-Agent Monitor/
+agent/
   LabMonitor.slnx
   global.json                    SDK pin (10.0.x, latestFeature roll-forward)
   Directory.Build.props          shared compiler settings, version

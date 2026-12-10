@@ -62,7 +62,7 @@ env_file.write_text(''.join(f'{key}="{value}"\n' for key, value in env.items()))
 unit_dir = Path.home() / '.config/systemd/user'
 unit_dir.mkdir(parents=True, exist_ok=True)
 unit = unit_dir / 'labmonitor-physical.service'
-publish = root / 'api/publish/physical-pc'
+publish = root / 'web/server/publish/physical-pc'
 unit.write_text(f'''[Unit]
 Description=LabMonitor API on physical PC
 After=network.target

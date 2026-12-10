@@ -92,7 +92,7 @@ for future enrollment and is `null` until then.
 ## Repository structure
 
 ```
-Agent Monitor/
+agent/
 ├── LabMonitor.slnx                 solution
 ├── global.json                     SDK pin; Microsoft.Testing.Platform test runner
 ├── Directory.Build.props           shared compiler settings, warnings as errors, version
@@ -112,7 +112,7 @@ Agent Monitor/
 ## Development setup
 
 ```bash
-git clone <repo> && cd "Agent Monitor"
+git clone <repo> && cd <repo>/agent
 dotnet --version            # 10.0.4xx
 dotnet build                # warnings are errors; expect 0 warnings
 dotnet test                 # all tests; DPAPI tests are skipped on non-Windows
@@ -247,7 +247,7 @@ development certificate from the lab PC after testing.
 
 ## Publishing the Windows executable
 
-From any OS with the .NET 10 SDK, in `Agent Monitor/`:
+From any OS with the .NET 10 SDK, in `agent/`:
 
 ```bash
 dotnet publish src/LabMonitor.Agent/LabMonitor.Agent.csproj -c Release -r win-x64 \
@@ -298,7 +298,7 @@ All commands in an **elevated** PowerShell window.
 ### Install (or upgrade in place)
 
 ```powershell
-cd "C:\path\to\Agent Monitor"
+cd "C:\path\to\repo\agent"
 Set-ExecutionPolicy -Scope Process Bypass        # only if script execution is blocked
 .\deploy\install-service.ps1 -ServerUrl https://labmonitor.school.local/
 ```
