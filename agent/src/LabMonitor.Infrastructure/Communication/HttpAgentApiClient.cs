@@ -25,7 +25,7 @@ public sealed class HttpAgentApiClient(
     IDeviceCredentialProvider credentials,
     AgentRuntimeInfo runtime,
     TimeProvider timeProvider,
-    ILogger<HttpAgentApiClient> logger) : IAgentApiClient, IEnrollmentClient
+    ILogger<HttpAgentApiClient> logger, SoftwareScanPolicy? scanPolicy = null) : IAgentApiClient, IEnrollmentClient
 {
     public const string HttpClientName = "LabMonitorApi";
     public const int MaxResponseBytes = 64 * 1024;
@@ -96,6 +96,8 @@ public sealed class HttpAgentApiClient(
             Content = CreateContent(json, agent.CompressRequests),
         };
         request.Headers.Add("X-LabMonitor-Agent-Version", runtime.AgentVersion);
+        if (route == ApiRoutes.Heartbeat && scanPolicy is not null)
+            request.Headers.Add("X-LabMonitor-Scan-Seconds", ((int)scanPolicy.Interval.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var credential = authenticate ? await credentials.GetAsync(cancellationToken).ConfigureAwait(false) : null;
         if (credential is not null)
@@ -115,7 +117,11 @@ public sealed class HttpAgentApiClient(
             switch (outcome)
             {
                 case ApiOutcome.Success:
-                    return await onSuccess(response, status, cancellationToken).ConfigureAwait(false);
+                    var result = await onSuccess(response, status, cancellationToken).ConfigureAwait(false);
+                    if (route == ApiRoutes.Heartbeat && result.IsSuccess && response.Headers.TryGetValues("X-LabMonitor-Scan-Minutes", out var values)
+                        && int.TryParse(values.FirstOrDefault(), out var minutes))
+                        scanPolicy?.Apply(minutes);
+                    return result;
                 case ApiOutcome.AuthenticationFailure:
                     return new ApiResult(ApiOutcome.AuthenticationFailure, status, GetRetryAfter(response), $"HTTP {status}: device not authorized");
                 case ApiOutcome.Rejected:

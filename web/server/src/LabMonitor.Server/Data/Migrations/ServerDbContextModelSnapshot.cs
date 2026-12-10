@@ -247,6 +247,10 @@ namespace LabMonitor.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("primary_mac_address");
 
+                    b.Property<int?>("ReportedScanSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("reported_scan_seconds");
+
                     b.Property<string>("SerialNumber")
                         .HasColumnType("text")
                         .HasColumnName("serial_number");
@@ -374,6 +378,22 @@ namespace LabMonitor.Server.Data.Migrations
                         .HasDatabaseName("ix_enrollment_codes_code_hash");
 
                     b.ToTable("enrollment_codes", (string)null);
+                });
+
+            modelBuilder.Entity("LabMonitor.Server.Data.GroupScanPolicy", b =>
+                {
+                    b.Property<string>("Location")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("location");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("minutes");
+
+                    b.HasKey("Location");
+
+                    b.ToTable("ScanPolicies");
                 });
 
             modelBuilder.Entity("LabMonitor.Server.Data.InventoryChangeRecord", b =>

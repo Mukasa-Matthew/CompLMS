@@ -52,6 +52,17 @@ public class ServerTests
         var authorized = await client.PostAsJsonAsync("/api/v1/agents/heartbeat", heartbeat, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
         var ct = TestContext.Current.CancellationToken;
+        var policy = await client.PostAsJsonAsync("/api/ui/scan-settings", new { location = "Test lab", minutes = 15 }, ct);
+        Assert.Equal(HttpStatusCode.NoContent, policy.StatusCode);
+        client.DefaultRequestHeaders.Add("X-LabMonitor-Scan-Seconds", "21600");
+        using var pending = await client.PostAsJsonAsync("/api/v1/agents/heartbeat", heartbeat, ct);
+        Assert.Equal("15", pending.Headers.GetValues("X-LabMonitor-Scan-Minutes").Single());
+        client.DefaultRequestHeaders.Remove("X-LabMonitor-Scan-Seconds");
+        client.DefaultRequestHeaders.Add("X-LabMonitor-Scan-Seconds", "900");
+        using var confirmation = await client.PostAsJsonAsync("/api/v1/agents/heartbeat", heartbeat, ct);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        var statuses = await client.GetFromJsonAsync<JsonElement>("/api/ui/scan-settings", ct);
+        Assert.Equal(900, Assert.Single(statuses.EnumerateArray()).GetProperty("reportedScanSeconds").GetInt32());
         var report = new
         {
             reportId = Guid.NewGuid(), installationId, section = "software", collectedAtUtc = DateTimeOffset.UtcNow,

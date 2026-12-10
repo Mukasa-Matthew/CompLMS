@@ -17,6 +17,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<PerformanceSampler>();
         services.AddSingleton<AgentStatusTracker>();
         services.AddSingleton<PayloadFactory>();
+        services.AddSingleton<LabMonitor.Core.Configuration.SoftwareScanPolicy>();
         services.AddSingleton<HeartbeatService>();
         services.AddSingleton<ConnectionHealth>();
         services.AddSingleton<DeviceEnrollmentService>();
