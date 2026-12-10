@@ -1,5 +1,6 @@
 {
     auto_https off
+    default_sni 196.43.140.132
 }
 
 https://196.43.140.132:6700 {
