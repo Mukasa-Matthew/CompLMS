@@ -63,6 +63,7 @@ public static class AgentEndpoints
         var refusal = code is null ? "unknown"
             : code.RevokedAt is not null ? "revoked"
             : !approved && code.ExpiresAt <= now ? "expired"
+            : device is null && code.IsUsedUp ? "used up"
             : null;
         if (refusal is not null || code is null)
         {

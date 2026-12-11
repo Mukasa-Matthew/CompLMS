@@ -1,4 +1,4 @@
-using LabMonitor.Server.Data;
+﻿using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +36,7 @@ public static class AdminEndpoints
         });
     }
 
-    public sealed record CreateCodeRequest(string? Label, int? ExpiresInDays);
+    public sealed record CreateCodeRequest(string? Label, int? ExpiresInDays, int? MaxUses = null);
     public sealed record ScanRequest(string Location, int Minutes);
 
     private static async Task<IResult> ListCodesAsync(ServerDbContext db, TimeProvider time, CancellationToken ct)
@@ -53,8 +53,9 @@ public static class AdminEndpoints
             c.ExpiresAt,
             c.RevokedAt,
             c.UseCount,
+            c.MaxUses,
             c.LastUsedAt,
-            active = c.RevokedAt is null && (c.ExpiresAt is null || c.ExpiresAt > now),
+            active = c.RevokedAt is null && (c.ExpiresAt is null || c.ExpiresAt > now) && !c.IsUsedUp,
         }));
     }
 
@@ -71,6 +72,11 @@ public static class AdminEndpoints
             return Results.BadRequest(new { error = "Expiry must be between 1 and 3650 days." });
         }
 
+        if (request.MaxUses is < 1 or > 10000)
+        {
+            return Results.BadRequest(new { error = "Number of computers must be between 1 and 10000." });
+        }
+
         var now = time.GetUtcNow();
         var code = Secrets.NewEnrollmentCode();
         var record = new EnrollmentCodeRecord
@@ -82,6 +88,7 @@ public static class AdminEndpoints
             CreatedAt = now,
             CreatedBy = http.User.CurrentUsername(),
             ExpiresAt = request.ExpiresInDays is { } days ? now.AddDays(days) : null,
+            MaxUses = request.MaxUses,
         };
         db.EnrollmentCodes.Add(record);
         db.Audit(now, record.CreatedBy, "enrollment-code.created", label, $"Ends in …{record.Hint}");

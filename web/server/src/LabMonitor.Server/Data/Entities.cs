@@ -201,9 +201,15 @@ public sealed class EnrollmentCodeRecord
 
     public DateTimeOffset? RevokedAt { get; set; }
 
+    /// <summary>How many new computers may enroll with this code; null for no limit.</summary>
+    public int? MaxUses { get; set; }
+
+    /// <summary>New computers enrolled with this code (approved re-enrollments are not counted).</summary>
     public int UseCount { get; set; }
 
     public DateTimeOffset? LastUsedAt { get; set; }
+
+    public bool IsUsedUp => MaxUses is { } max && UseCount >= max;
 }
 
 public sealed class AdminUser
