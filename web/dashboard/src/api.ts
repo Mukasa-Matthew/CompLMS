@@ -55,7 +55,15 @@ export interface Overview {
   lowDiskSpace: number;
   locations: { location: string; total: number; online: number }[];
   attention: DeviceRow[];
+  /** Computers waiting for an administrator to approve a new key. */
+  reEnrollmentRequests: DeviceRow[];
   recentChanges: ChangeRow[];
+}
+
+/** One page of the computer list (GET devices?limit=…). */
+export interface DevicePage {
+  rows: DeviceRow[];
+  total: number;
 }
 
 export interface CollectionIssue {
