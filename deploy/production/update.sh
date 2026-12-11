@@ -22,9 +22,21 @@ echo "Backup directory: $backup"
 port80_status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1/ || true; }
 port80_status > "$backup/port80-before.txt"
 
-trap 'echo "Update FAILED. LabMonitor may be stopped. Roll back with: sudo bash rollback.sh $backup" >&2' ERR
+# On failure, say what state the server is in and what to run next.
+phase='before-stop'
+on_exit() {
+  local status=$?
+  [[ $status -eq 0 ]] && return
+  case $phase in
+    stopped) echo "Update FAILED before any file was changed. LabMonitor is stopped. Start it again with: sudo systemctl start labmonitor" >&2 ;;
+    replacing) echo "Update FAILED. LabMonitor may be stopped. Roll back with: sudo bash rollback.sh $backup" >&2 ;;
+    *) ;;
+  esac
+}
+trap on_exit EXIT
 
 systemctl stop labmonitor.service
+phase='stopped'
 /usr/local/sbin/labmonitor-backup
 dump=$(find /var/backups/labmonitor -maxdepth 1 -type f -name 'labmonitor-*.dump' -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
 [[ -n $dump ]] || fail 'No database dump was found after the backup.'
@@ -37,6 +49,7 @@ cp -a /opt/labmonitor "$backup/opt/"
 cp -a /etc/labmonitor "$backup/etc/"
 cp -a /var/lib/labmonitor "$backup/var-lib/"
 
+phase='replacing'
 rm -rf /opt/labmonitor.new
 cp -a ./publish /opt/labmonitor.new
 chown -R root:root /opt/labmonitor.new
@@ -44,14 +57,14 @@ chmod -R a+rX,go-w /opt/labmonitor.new
 rm -rf /opt/labmonitor
 mv /opt/labmonitor.new /opt/labmonitor
 
-# Database migrations run when the service starts.
+# Database migrations run when the service starts, before it answers; allow them up to 15 minutes.
 systemctl start labmonitor.service
-curl --retry 15 --retry-connrefused --retry-delay 2 --fail --silent --show-error http://127.0.0.1:5080/healthz
+curl --retry 450 --retry-max-time 900 --retry-connrefused --retry-delay 2 --fail --silent --show-error http://127.0.0.1:5080/healthz
 echo
 curl --fail --silent --show-error --cacert /etc/labmonitor/tls/server.crt \
   --connect-to 196.43.140.132:6700:127.0.0.1:6700 https://196.43.140.132:6700/healthz
 echo
-trap - ERR
+phase='done'
 
 echo 'Applied database migrations:'
 runuser -u postgres -- psql -XAtq -d labmonitor -c 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY 1' \
