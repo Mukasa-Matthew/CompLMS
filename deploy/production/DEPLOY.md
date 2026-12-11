@@ -25,6 +25,16 @@ Check `systemctl is-active labmonitor caddy labmonitor-backup.timer`, `sudo jour
 
 The backup timer runs at 02:30 server time and keeps daily LabMonitor dumps for 30 days. Check the newest dump with `sudo pg_restore --list /var/backups/labmonitor/<filename>.dump`. Keep a protected off-host copy.
 
-For an update, stage a fresh local publish using the build steps above. Stop labmonitor and run the backup service. Copy /etc/labmonitor, /var/lib/labmonitor and /opt/labmonitor to a dated root-only backup directory. Replace the application directory with the new publish owned by root and readable by labmonitor. Start labmonitor and repeat verification. To roll back an update, stop labmonitor, restore the previous application and matching configuration, and restore the pre-update database dump if migrations are incompatible.
+### Update
+
+1. Merge the reviewed PR to `main`, then build and copy a fresh bundle with the "Prepare locally" commands above. The bundle contains `update.sh` and `rollback.sh`.
+2. On the server, enter the transferred directory and review `update.sh`. Run `sudo bash update.sh` yourself.
+3. The script stops only `labmonitor`, runs the database backup, and copies `/opt/labmonitor`, `/etc/labmonitor` and `/var/lib/labmonitor` into a dated root-only directory `/var/backups/labmonitor-update.<UTC time>`. It then installs the new publish, starts the service (database migrations run at start), checks both health endpoints, lists the applied migrations and compares the port-80 site's HTTP status with the one recorded before the update. Caddy, ufw and the other site are not touched.
+4. It ends by printing the rollback command. If any step fails it stops and prints the same command.
+5. Verify as after installation: `systemctl is-active labmonitor`, `sudo journalctl -u labmonitor --since '10 minutes ago'`, every enrolled computer back online in the dashboard within two minutes.
+
+### Rollback
+
+`sudo bash rollback.sh /var/backups/labmonitor-update.<UTC time>` restores the previous application and `/etc/labmonitor`, starts the service and checks health. The database is kept: LabMonitor migrations only add nullable columns, so the previous build runs on the newer schema. Add `--restore-database` only if the data itself must go back to the pre-update dump; data received after the update is then lost.
 
 To withdraw the first installation, run `sudo systemctl disable --now labmonitor-backup.timer labmonitor.service caddy.service` and remove the installed LabMonitor Caddy site and credential drop-in. Remove the exact LabMonitor rule with `sudo ufw delete allow 6700/tcp` only if the pre-install firewall record shows it was added by this installation. Retain secrets and dumps in root-only storage. If permanent removal is approved, take and verify a last dump before using `sudo -u postgres dropdb labmonitor` then `sudo -u postgres dropuser labmonitor`. Verify the existing site's HTTP 200 again.
