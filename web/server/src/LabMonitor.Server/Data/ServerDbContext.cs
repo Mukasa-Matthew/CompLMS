@@ -34,6 +34,7 @@ public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) :
             e.Property(d => d.Location).HasMaxLength(100);
             e.Property(d => d.Notes).HasMaxLength(2000);
             e.Property(d => d.AgentVersion).HasMaxLength(50);
+            e.Property(d => d.ReEnrollmentRequestedFromIp).HasMaxLength(64);
         });
 
         modelBuilder.Entity<DeviceInventory>(e =>

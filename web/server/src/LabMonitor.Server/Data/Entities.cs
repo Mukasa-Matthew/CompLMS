@@ -26,6 +26,14 @@ public sealed class Device
 
     public bool IsBlocked { get; set; }
 
+    /// <summary>When this computer last asked for a new credential that an administrator has not approved yet.</summary>
+    public DateTimeOffset? ReEnrollmentRequestedAt { get; set; }
+
+    public string? ReEnrollmentRequestedFromIp { get; set; }
+
+    /// <summary>Until when an approved re-enrollment may receive a new credential.</summary>
+    public DateTimeOffset? ReEnrollmentApprovedUntil { get; set; }
+
     public DateTimeOffset EnrolledAt { get; set; }
 
     public Guid? EnrollmentCodeId { get; set; }
@@ -193,9 +201,15 @@ public sealed class EnrollmentCodeRecord
 
     public DateTimeOffset? RevokedAt { get; set; }
 
+    /// <summary>How many new computers may enroll with this code; null for no limit.</summary>
+    public int? MaxUses { get; set; }
+
+    /// <summary>New computers enrolled with this code (approved re-enrollments are not counted).</summary>
     public int UseCount { get; set; }
 
     public DateTimeOffset? LastUsedAt { get; set; }
+
+    public bool IsUsedUp => MaxUses is { } max && UseCount >= max;
 }
 
 public sealed class AdminUser
