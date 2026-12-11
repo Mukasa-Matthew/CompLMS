@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
 using Microsoft.AspNetCore.Mvc;

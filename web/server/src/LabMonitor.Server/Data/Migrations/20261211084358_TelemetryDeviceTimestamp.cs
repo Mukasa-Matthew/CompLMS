@@ -27,9 +27,8 @@ namespace LabMonitor.Server.Data.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
-            // Existing rows: the stored time is the best available record of the device time.
-            migrationBuilder.Sql("UPDATE telemetry_samples SET device_timestamp = timestamp;");
-
+            // Existing rows keep NULL (NULLs never conflict in a unique index). Rewriting every
+            // row of a large table here could outlast the startup migration.
             migrationBuilder.CreateIndex(
                 name: "ix_telemetry_samples_device_id_device_timestamp",
                 table: "telemetry_samples",

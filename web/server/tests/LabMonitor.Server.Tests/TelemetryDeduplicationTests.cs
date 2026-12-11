@@ -116,8 +116,9 @@ public class TelemetryDeduplicationTests
         await server.MigrateToAsync();
 
         var rows = await server.WithDbAsync(db => db.Telemetry.Where(t => t.DeviceId == deviceId).ToListAsync(Ct));
-        var row = Assert.Single(rows);
-        Assert.Equal(row.Timestamp, row.DeviceTimestamp);
+        // Old rows keep a null device time: rewriting every row of a large table could
+        // outlast the startup migration. Only new samples are de-duplicated by device time.
+        Assert.Null(Assert.Single(rows).DeviceTimestamp);
 
         // The previous server build does not know the new column; its inserts must still work.
         await InsertWithoutDeviceTimestampAsync(server, deviceId, T2);

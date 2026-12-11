@@ -8,6 +8,9 @@ namespace LabMonitor.Server.Hosting;
 
 public static class DatabaseInitializer
 {
+    /// <summary>Command timeout while applying migrations.</summary>
+    public static readonly TimeSpan MigrationCommandTimeout = TimeSpan.FromMinutes(15);
+
     /// <summary>Applies migrations (waiting for PostgreSQL to accept connections) and creates the first administrator.</summary>
     public static async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
@@ -17,6 +20,9 @@ public static class DatabaseInitializer
         var options = scope.ServiceProvider.GetRequiredService<IOptions<ServerOptions>>().Value;
         var time = scope.ServiceProvider.GetRequiredService<TimeProvider>();
 
+        // A migration may rewrite or index a large table; the default 30 s command timeout would
+        // turn that into a restart loop. Normal requests keep the default.
+        db.Database.SetCommandTimeout(MigrationCommandTimeout);
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -31,6 +37,7 @@ public static class DatabaseInitializer
             }
         }
 
+        db.Database.SetCommandTimeout(null);
         if (await db.AdminUsers.AnyAsync(cancellationToken))
         {
             return;
