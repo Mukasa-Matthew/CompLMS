@@ -29,7 +29,7 @@ export function PanelBody({ className, children }: { className?: string; childre
 /** Horizontally scrollable wrapper so wide tables never break the layout on small screens. */
 export function TableScroll({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className={cn('overflow-x-auto', className)}>
+    <div role="region" aria-label={`${label} table`} tabIndex={0} className={cn('overflow-x-auto', className)}>
       {children}
     </div>
   );
