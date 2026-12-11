@@ -247,6 +247,19 @@ namespace LabMonitor.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("primary_mac_address");
 
+                    b.Property<DateTimeOffset?>("ReEnrollmentApprovedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("re_enrollment_approved_until");
+
+                    b.Property<DateTimeOffset?>("ReEnrollmentRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("re_enrollment_requested_at");
+
+                    b.Property<string>("ReEnrollmentRequestedFromIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("re_enrollment_requested_from_ip");
+
                     b.Property<int?>("ReportedScanSeconds")
                         .HasColumnType("integer")
                         .HasColumnName("reported_scan_seconds");
@@ -362,6 +375,10 @@ namespace LabMonitor.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("LastUsedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_used_at");
+
+                    b.Property<int?>("MaxUses")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_uses");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
@@ -500,6 +517,10 @@ namespace LabMonitor.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
 
+                    b.Property<DateTimeOffset?>("DeviceTimestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("device_timestamp");
+
                     b.Property<string>("Disks")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -533,6 +554,10 @@ namespace LabMonitor.Server.Data.Migrations
 
                     b.HasIndex("Timestamp")
                         .HasDatabaseName("ix_telemetry_samples_timestamp");
+
+                    b.HasIndex("DeviceId", "DeviceTimestamp")
+                        .IsUnique()
+                        .HasDatabaseName("ix_telemetry_samples_device_id_device_timestamp");
 
                     b.HasIndex("DeviceId", "Timestamp")
                         .HasDatabaseName("ix_telemetry_samples_device_id_timestamp");

@@ -23,6 +23,12 @@ export interface DeviceRow {
   statusReasons: string[];
   pendingQueueItems: number;
   clockSkewSeconds: number | null;
+  /** Set while the computer waits for an administrator to approve a new key. */
+  reEnrollmentRequestedAt: string | null;
+  /** Address the latest request came from. */
+  reEnrollmentRequestedFromIp: string | null;
+  /** Set after an administrator approved, until the computer reconnects or the approval lapses. */
+  reEnrollmentApprovedUntil: string | null;
 }
 
 export interface ChangeRow {
@@ -187,6 +193,7 @@ export interface EnrollmentCode {
   expiresAt: string | null;
   revokedAt: string | null;
   useCount: number;
+  maxUses: number | null;
   lastUsedAt: string | null;
   active: boolean;
 }

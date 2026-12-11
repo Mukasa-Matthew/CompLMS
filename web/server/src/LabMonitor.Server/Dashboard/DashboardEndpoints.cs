@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LabMonitor.Server.Agents;
 using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,7 @@ public static class DashboardEndpoints
         api.MapPatch("/devices/{id:guid}", UpdateDeviceAsync);
         api.MapPost("/devices/{id:guid}/block", (Guid id, HttpContext http, ServerDbContext db, TimeProvider time) => SetBlockedAsync(id, true, http, db, time));
         api.MapPost("/devices/{id:guid}/unblock", (Guid id, HttpContext http, ServerDbContext db, TimeProvider time) => SetBlockedAsync(id, false, http, db, time));
+        api.MapPost("/devices/{id:guid}/approve-reenrollment", ApproveReEnrollmentAsync);
         api.MapDelete("/devices/{id:guid}", DeleteDeviceAsync);
         api.MapGet("/changes", ChangesAsync);
         api.MapGet("/software/history", SoftwareHistoryAsync);
@@ -38,7 +40,8 @@ public static class DashboardEndpoints
     private static DeviceRow ToRow(Device d, DateTimeOffset now, TimeSpan window) => new(
         d.Id, d.Hostname, StatusOf(d, now, window), d.Location, d.Manufacturer, d.Model, d.SerialNumber, d.OsName, d.OsVersion,
         d.CpuName, d.MemoryTotalBytes, d.PrimaryIpAddress, d.DiskHealth, d.CpuPercent, d.MemoryPercent, d.MaxDiskUsagePercent,
-        d.LastSeenAt, d.LastHeartbeatAt, d.AgentVersion, d.StatusReasons, d.PendingQueueItems, d.ClockSkewSeconds);
+        d.LastSeenAt, d.LastHeartbeatAt, d.AgentVersion, d.StatusReasons, d.PendingQueueItems, d.ClockSkewSeconds,
+        d.ReEnrollmentRequestedAt, d.ReEnrollmentRequestedFromIp, d.ReEnrollmentApprovedUntil);
 
     private static async Task<IResult> OverviewAsync(ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
     {
@@ -257,6 +260,27 @@ public static class DashboardEndpoints
         return Results.NoContent();
     }
 
+    private static async Task<IResult> ApproveReEnrollmentAsync(Guid id, HttpContext http, ServerDbContext db, TimeProvider time)
+    {
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, http.RequestAborted);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (device.ReEnrollmentRequestedAt is null)
+        {
+            return Results.Conflict(new { error = "This computer has not asked for a new key." });
+        }
+
+        var now = time.GetUtcNow();
+        device.ReEnrollmentApprovedUntil = now + AgentEndpoints.ReEnrollmentApprovalWindow;
+        db.Audit(now, http.User.CurrentUsername(), "device.re-enrollment-approved", device.Hostname,
+            $"Requested from {device.ReEnrollmentRequestedFromIp ?? "unknown address"}");
+        await db.SaveChangesAsync(http.RequestAborted);
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> DeleteDeviceAsync(Guid id, HttpContext http, ServerDbContext db, TimeProvider time)
     {
         var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, http.RequestAborted);
@@ -351,7 +375,10 @@ public sealed record DeviceRow(
     string AgentVersion,
     string[] StatusReasons,
     int PendingQueueItems,
-    int? ClockSkewSeconds);
+    int? ClockSkewSeconds,
+    DateTimeOffset? ReEnrollmentRequestedAt,
+    string? ReEnrollmentRequestedFromIp,
+    DateTimeOffset? ReEnrollmentApprovedUntil);
 
 public sealed record ChangeRow(
     long Id,

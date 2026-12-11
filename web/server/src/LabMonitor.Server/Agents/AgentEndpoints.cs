@@ -14,6 +14,9 @@ namespace LabMonitor.Server.Agents;
 public static class AgentEndpoints
 {
     public const string EnrollRateLimitPolicy = "agent-enroll";
+
+    /// <summary>How long an administrator's approval lets an existing computer receive a new credential.</summary>
+    public static readonly TimeSpan ReEnrollmentApprovalWindow = TimeSpan.FromHours(24);
     public const int MaxChangesPerReport = 1000;
     public const int MaxSamplesPerReport = 2000;
     public const long MaxEnrollBodyBytes = 16 * 1024;
@@ -52,20 +55,44 @@ public static class AgentEndpoints
         var ip = http.Connection.RemoteIpAddress?.ToString();
         var canonical = Secrets.CanonicalEnrollmentCode(request.EnrollmentCode);
         var code = canonical is null ? null : await FindCodeAsync(db, Secrets.Hash(canonical), http.RequestAborted);
-        if (code is null || code.RevokedAt is not null || code.ExpiresAt <= now)
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.InstallationId == request.InstallationId, http.RequestAborted);
+
+        // Expiry and the use limit apply to new computers only. An enrolled computer still holds the
+        // code it was installed with, often long expired; it must reach the approval step anyway.
+        // The code must still exist and not be revoked.
+        var approved = device is { IsBlocked: false, ReEnrollmentApprovedUntil: { } approvedUntil } && approvedUntil > now;
+        var refusal = code is null ? "unknown"
+            : code.RevokedAt is not null ? "revoked"
+            : device is null && code.ExpiresAt <= now ? "expired"
+            : device is null && code.IsUsedUp ? "used up"
+            : null;
+        if (refusal is not null || code is null)
         {
-            logger.LogWarning(
-                "Enrollment refused for {Hostname} from {RemoteIp}: {Reason} enrollment code.",
-                hostname,
-                ip,
-                code is null ? "unknown" : code.RevokedAt is not null ? "revoked" : "expired");
+            logger.LogWarning("Enrollment refused for {Hostname} from {RemoteIp}: {Reason} enrollment code.", hostname, ip, refusal);
             return Results.Unauthorized();
         }
 
-        var device = await db.Devices.FirstOrDefaultAsync(d => d.InstallationId == request.InstallationId, http.RequestAborted);
         if (device is { IsBlocked: true })
         {
             logger.LogWarning("Enrollment refused for blocked device {DeviceId} ({Hostname}).", device.Id, hostname);
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (device is not null && !approved)
+        {
+            // Holding a code and an installation id is not enough to take over an enrolled computer:
+            // record the request for an administrator and keep the current credential working.
+            // 403 makes the agent keep its data and retry with backoff.
+            if (device.ReEnrollmentRequestedAt is null)
+            {
+                db.Audit(now, "agent", "device.re-enrollment-requested", device.Hostname, $"From {hostname} at {ip ?? "unknown address"}");
+            }
+
+            device.ReEnrollmentRequestedAt = now;
+            device.ReEnrollmentRequestedFromIp = Text.Clean(ip, 64);
+            await db.SaveChangesAsync(http.RequestAborted);
+            logger.LogWarning(
+                "Re-enrollment of device {DeviceId} ({Hostname}) from {RemoteIp} is waiting for administrator approval.", device.Id, hostname, ip);
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
@@ -94,6 +121,7 @@ public static class AgentEndpoints
             // Preserve an existing group for a cloned/replaced installation; otherwise use
             // the code label so newly enrolled PCs are grouped immediately.
             device.Location = predecessor?.Location ?? code.Label;
+            code.UseCount++;
             db.Devices.Add(device);
             db.Audit(now, "agent", "device.enrolled", hostname, predecessor is null
                 ? $"Enrolled with code \"{code.Label}\""
@@ -103,14 +131,16 @@ public static class AgentEndpoints
         {
             device.CredentialHash = Secrets.Hash(credential);
             device.CredentialIssuedAt = now;
+            device.ReEnrollmentRequestedAt = null;
+            device.ReEnrollmentRequestedFromIp = null;
+            device.ReEnrollmentApprovedUntil = null;
             device.Hostname = hostname;
             device.AgentVersion = Text.Clean(request.AgentVersion, 50) ?? device.AgentVersion;
             device.LastSeenAt = now;
             device.LastIpAddress = ip;
-            db.Audit(now, "agent", "device.re-enrolled", hostname, $"New credential issued (code \"{code.Label}\")");
+            db.Audit(now, "agent", "device.re-enrolled", hostname, $"New credential issued after approval (code \"{code.Label}\")");
         }
 
-        code.UseCount++;
         code.LastUsedAt = now;
         await db.SaveChangesAsync(http.RequestAborted);
         logger.LogInformation("Device {DeviceId} ({Hostname}) enrolled from {RemoteIp}.", device.Id, hostname, ip);
@@ -245,26 +275,71 @@ public static class AgentEndpoints
     {
         var device = http.GetDevice();
         var now = time.GetUtcNow();
+        var ct = http.RequestAborted;
         if (report.ReportId == Guid.Empty)
         {
             return Results.BadRequest();
         }
 
-        if (await db.ProcessedReports.AnyAsync(r => r.ReportId == report.ReportId, http.RequestAborted))
+        for (var attempt = 1; ; attempt++)
         {
-            return Results.Conflict();
-        }
+            // 409 only for a report id already stored. Samples already stored are skipped instead:
+            // the agent re-sends a merged batch under a new id when an acknowledgement was lost.
+            if (await db.ProcessedReports.AnyAsync(r => r.ReportId == report.ReportId, ct))
+            {
+                return Results.Conflict();
+            }
 
+            await AddTelemetryAsync(report, device, db, now, options.Value, ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(new AgentAcknowledgement(true, now));
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            {
+                if (attempt > 1)
+                {
+                    // Still racing another upload: ask the agent to retry later rather than discard new samples.
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }
+
+                // A concurrent upload stored some of these samples (or this report) first: start over.
+                db.ChangeTracker.Clear();
+                device = await db.Devices.FirstAsync(d => d.Id == device.Id, ct);
+                device.LastSeenAt = now;
+                device.LastIpAddress = http.Connection.RemoteIpAddress?.ToString();
+            }
+        }
+    }
+
+    private static async Task AddTelemetryAsync(
+        TelemetryReport report, Device device, ServerDbContext db, DateTimeOffset now, ServerOptions options, CancellationToken ct)
+    {
         db.ProcessedReports.Add(new ProcessedReport { ReportId = report.ReportId, DeviceId = device.Id, Kind = "telemetry", ReceivedAt = now });
         UpdateHeader(device, report.Hostname, report.AgentVersion);
 
-        var oldest = now.AddDays(-options.Value.TelemetryRetentionDays);
+        var samples = (report.Samples ?? []).Take(MaxSamplesPerReport).ToList();
+        var stored = new HashSet<DateTimeOffset>();
+        if (samples.Count > 0)
+        {
+            var first = ToStoredPrecision(samples.Min(s => s.TimestampUtc));
+            var last = ToStoredPrecision(samples.Max(s => s.TimestampUtc));
+            var existing = await db.Telemetry
+                .Where(t => t.DeviceId == device.Id && t.DeviceTimestamp >= first && t.DeviceTimestamp <= last)
+                .Select(t => t.DeviceTimestamp!.Value)
+                .ToListAsync(ct);
+            stored.UnionWith(existing);
+        }
+
+        var oldest = now.AddDays(-options.TelemetryRetentionDays);
         var newest = now.AddMinutes(10);
         TelemetrySample? latest = null;
-        foreach (var sample in (report.Samples ?? []).Take(MaxSamplesPerReport))
+        foreach (var sample in samples)
         {
             var timestamp = ToServerClock(device, sample.TimestampUtc);
-            if (timestamp < oldest || timestamp > newest)
+            var deviceTimestamp = ToStoredPrecision(sample.TimestampUtc);
+            if (timestamp < oldest || timestamp > newest || !stored.Add(deviceTimestamp))
             {
                 continue;
             }
@@ -276,6 +351,7 @@ public static class AgentEndpoints
             {
                 DeviceId = device.Id,
                 Timestamp = timestamp,
+                DeviceTimestamp = deviceTimestamp,
                 CpuPercent = Text.Percent(sample.CpuPercent),
                 MemoryPercent = Text.Percent(sample.MemoryUsagePercent),
                 MemoryTotalBytes = Text.ToInt64(sample.MemoryTotalBytes),
@@ -298,9 +374,14 @@ public static class AgentEndpoints
             device.MemoryPercent = latest.MemoryPercent;
             device.MaxDiskUsagePercent = latest.MaxDiskUsagePercent;
         }
-
-        return await SaveReportAsync(db, now, http.RequestAborted);
     }
+
+    /// <summary>
+    /// PostgreSQL keeps microseconds; .NET times carry 100 ns ticks. Comparing at the stored
+    /// precision makes a re-sent sample match the row already in the database.
+    /// </summary>
+    public static DateTimeOffset ToStoredPrecision(DateTimeOffset value) =>
+        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     /// <summary>Shifts a device timestamp by the clock offset measured at the last heartbeat, when it is significant.</summary>
     public static DateTimeOffset ToServerClock(Device device, DateTimeOffset deviceTime) =>
