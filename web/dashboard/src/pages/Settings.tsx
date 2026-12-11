@@ -7,7 +7,7 @@ import { useApi } from '../hooks';
 import { ChangePassword } from './ChangePassword';
 import { ScanSettings } from './ScanSettings';
 
-export function Settings({ username }: { username: string }) {
+export function Settings({ username }: { username: string; tab?: string }) {
   const codes = useApi<EnrollmentCode[]>('enrollment-codes'); const users = useApi<AdminUser[]>('users'); const audit = useApi<AuditEntry[]>('audit');
   const [label, setLabel] = useState(''); const [expiresInDays, setExpiresInDays] = useState(7); const [maxUses, setMaxUses] = useState(''); const [newCode, setNewCode] = useState(''); const [error, setError] = useState<string>();
   const createCode = async (e: FormEvent) => { e.preventDefault(); try { const r = await api.post<{ code: string }>('enrollment-codes', { label, expiresInDays, maxUses: maxUses ? Number(maxUses) : null }); setNewCode(r.code); setLabel(''); setMaxUses(''); codes.reload(); } catch (x) { setError(x instanceof Error ? x.message : String(x)); } };
