@@ -70,6 +70,57 @@ public class ReEnrollmentTests
     }
 
     [Fact]
+    public async Task Expired_code_still_records_a_request_for_an_existing_computer()
+    {
+        await using var server = await LabMonitorTestServer.StartAsync();
+        var code = await server.CreateCodeAsync(expiresInDays: 1);
+        var installationId = Guid.NewGuid();
+        var (deviceId, _) = await server.EnrollDeviceAsync(installationId, code);
+        server.Clock.Advance(TimeSpan.FromDays(2));
+        await server.SignInAsync();
+
+        using var request = await server.EnrollAsync(code, installationId);
+
+        Assert.Equal(HttpStatusCode.Forbidden, request.StatusCode);
+        Assert.NotNull(await RequestedAtAsync(server, deviceId));
+        await ApproveAsync(server, deviceId, HttpStatusCode.NoContent);
+        using var approved = await server.EnrollAsync(code, installationId);
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+    }
+
+    [Fact]
+    public async Task Unknown_code_records_no_request()
+    {
+        await using var server = await LabMonitorTestServer.StartAsync();
+        var installationId = Guid.NewGuid();
+        var (deviceId, _) = await server.EnrollDeviceAsync(installationId);
+
+        using var refused = await server.EnrollAsync("ABCD-EFGH-JKMN-PQRS", installationId);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Null(await RequestedAtAsync(server, deviceId));
+    }
+
+    [Fact]
+    public async Task Request_shows_the_address_it_came_from()
+    {
+        await using var server = await LabMonitorTestServer.StartAsync();
+        var code = await server.CreateCodeAsync();
+        var installationId = Guid.NewGuid();
+        var (deviceId, _) = await server.EnrollDeviceAsync(installationId, code);
+
+        using var message = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agents/enroll")
+        {
+            Content = JsonContent.Create(new { schemaVersion = 1, enrollmentCode = code, installationId, hostname = "test-pc", agentVersion = "1" }),
+        };
+        message.Headers.Add("X-Test-Remote", "198.51.100.7");
+        using var request = await server.CreateClient().SendAsync(message, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, request.StatusCode);
+        Assert.Equal("198.51.100.7", (await DeviceRowAsync(server, deviceId)).GetProperty("reEnrollmentRequestedFromIp").GetString());
+    }
+
+    [Fact]
     public async Task Approval_expires_after_24_hours()
     {
         await using var server = await LabMonitorTestServer.StartAsync();

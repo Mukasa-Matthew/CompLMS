@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using LabMonitor.Server.Agents;
 using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
@@ -41,7 +41,7 @@ public static class DashboardEndpoints
         d.Id, d.Hostname, StatusOf(d, now, window), d.Location, d.Manufacturer, d.Model, d.SerialNumber, d.OsName, d.OsVersion,
         d.CpuName, d.MemoryTotalBytes, d.PrimaryIpAddress, d.DiskHealth, d.CpuPercent, d.MemoryPercent, d.MaxDiskUsagePercent,
         d.LastSeenAt, d.LastHeartbeatAt, d.AgentVersion, d.StatusReasons, d.PendingQueueItems, d.ClockSkewSeconds,
-        d.ReEnrollmentRequestedAt, d.ReEnrollmentApprovedUntil);
+        d.ReEnrollmentRequestedAt, d.ReEnrollmentRequestedFromIp, d.ReEnrollmentApprovedUntil);
 
     private static async Task<IResult> OverviewAsync(ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
     {
@@ -377,6 +377,7 @@ public sealed record DeviceRow(
     int PendingQueueItems,
     int? ClockSkewSeconds,
     DateTimeOffset? ReEnrollmentRequestedAt,
+    string? ReEnrollmentRequestedFromIp,
     DateTimeOffset? ReEnrollmentApprovedUntil);
 
 public sealed record ChangeRow(

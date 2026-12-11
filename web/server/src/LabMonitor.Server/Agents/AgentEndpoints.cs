@@ -57,12 +57,13 @@ public static class AgentEndpoints
         var code = canonical is null ? null : await FindCodeAsync(db, Secrets.Hash(canonical), http.RequestAborted);
         var device = await db.Devices.FirstOrDefaultAsync(d => d.InstallationId == request.InstallationId, http.RequestAborted);
 
-        // An approved re-enrollment ignores the code's expiry: the computer still holds the code it
-        // was installed with. The code must still exist and not be revoked.
+        // Expiry and the use limit apply to new computers only. An enrolled computer still holds the
+        // code it was installed with, often long expired; it must reach the approval step anyway.
+        // The code must still exist and not be revoked.
         var approved = device is { IsBlocked: false, ReEnrollmentApprovedUntil: { } approvedUntil } && approvedUntil > now;
         var refusal = code is null ? "unknown"
             : code.RevokedAt is not null ? "revoked"
-            : !approved && code.ExpiresAt <= now ? "expired"
+            : device is null && code.ExpiresAt <= now ? "expired"
             : device is null && code.IsUsedUp ? "used up"
             : null;
         if (refusal is not null || code is null)

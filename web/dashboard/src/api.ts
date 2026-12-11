@@ -1,4 +1,4 @@
-﻿export type DeviceStatus = 'online' | 'degraded' | 'offline' | 'blocked';
+export type DeviceStatus = 'online' | 'degraded' | 'offline' | 'blocked';
 
 export interface DeviceRow {
   id: string;
@@ -25,6 +25,8 @@ export interface DeviceRow {
   clockSkewSeconds: number | null;
   /** Set while the computer waits for an administrator to approve a new key. */
   reEnrollmentRequestedAt: string | null;
+  /** Address the latest request came from. */
+  reEnrollmentRequestedFromIp: string | null;
   /** Set after an administrator approved, until the computer reconnects or the approval lapses. */
   reEnrollmentApprovedUntil: string | null;
 }

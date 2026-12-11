@@ -1,4 +1,4 @@
-﻿using LabMonitor.Server.Data;
+using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
