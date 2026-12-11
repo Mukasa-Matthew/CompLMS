@@ -14,6 +14,9 @@ namespace LabMonitor.Server.Agents;
 public static class AgentEndpoints
 {
     public const string EnrollRateLimitPolicy = "agent-enroll";
+
+    /// <summary>How long an administrator's approval lets an existing computer receive a new credential.</summary>
+    public static readonly TimeSpan ReEnrollmentApprovalWindow = TimeSpan.FromHours(24);
     public const int MaxChangesPerReport = 1000;
     public const int MaxSamplesPerReport = 2000;
     public const long MaxEnrollBodyBytes = 16 * 1024;
@@ -52,20 +55,42 @@ public static class AgentEndpoints
         var ip = http.Connection.RemoteIpAddress?.ToString();
         var canonical = Secrets.CanonicalEnrollmentCode(request.EnrollmentCode);
         var code = canonical is null ? null : await FindCodeAsync(db, Secrets.Hash(canonical), http.RequestAborted);
-        if (code is null || code.RevokedAt is not null || code.ExpiresAt <= now)
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.InstallationId == request.InstallationId, http.RequestAborted);
+
+        // An approved re-enrollment ignores the code's expiry: the computer still holds the code it
+        // was installed with. The code must still exist and not be revoked.
+        var approved = device is { IsBlocked: false, ReEnrollmentApprovedUntil: { } approvedUntil } && approvedUntil > now;
+        var refusal = code is null ? "unknown"
+            : code.RevokedAt is not null ? "revoked"
+            : !approved && code.ExpiresAt <= now ? "expired"
+            : null;
+        if (refusal is not null || code is null)
         {
-            logger.LogWarning(
-                "Enrollment refused for {Hostname} from {RemoteIp}: {Reason} enrollment code.",
-                hostname,
-                ip,
-                code is null ? "unknown" : code.RevokedAt is not null ? "revoked" : "expired");
+            logger.LogWarning("Enrollment refused for {Hostname} from {RemoteIp}: {Reason} enrollment code.", hostname, ip, refusal);
             return Results.Unauthorized();
         }
 
-        var device = await db.Devices.FirstOrDefaultAsync(d => d.InstallationId == request.InstallationId, http.RequestAborted);
         if (device is { IsBlocked: true })
         {
             logger.LogWarning("Enrollment refused for blocked device {DeviceId} ({Hostname}).", device.Id, hostname);
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (device is not null && !approved)
+        {
+            // Holding a code and an installation id is not enough to take over an enrolled computer:
+            // record the request for an administrator and keep the current credential working.
+            // 403 makes the agent keep its data and retry with backoff.
+            if (device.ReEnrollmentRequestedAt is null)
+            {
+                db.Audit(now, "agent", "device.re-enrollment-requested", device.Hostname, $"From {hostname} at {ip ?? "unknown address"}");
+            }
+
+            device.ReEnrollmentRequestedAt = now;
+            device.ReEnrollmentRequestedFromIp = Text.Clean(ip, 64);
+            await db.SaveChangesAsync(http.RequestAborted);
+            logger.LogWarning(
+                "Re-enrollment of device {DeviceId} ({Hostname}) from {RemoteIp} is waiting for administrator approval.", device.Id, hostname, ip);
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
@@ -94,6 +119,7 @@ public static class AgentEndpoints
             // Preserve an existing group for a cloned/replaced installation; otherwise use
             // the code label so newly enrolled PCs are grouped immediately.
             device.Location = predecessor?.Location ?? code.Label;
+            code.UseCount++;
             db.Devices.Add(device);
             db.Audit(now, "agent", "device.enrolled", hostname, predecessor is null
                 ? $"Enrolled with code \"{code.Label}\""
@@ -103,14 +129,16 @@ public static class AgentEndpoints
         {
             device.CredentialHash = Secrets.Hash(credential);
             device.CredentialIssuedAt = now;
+            device.ReEnrollmentRequestedAt = null;
+            device.ReEnrollmentRequestedFromIp = null;
+            device.ReEnrollmentApprovedUntil = null;
             device.Hostname = hostname;
             device.AgentVersion = Text.Clean(request.AgentVersion, 50) ?? device.AgentVersion;
             device.LastSeenAt = now;
             device.LastIpAddress = ip;
-            db.Audit(now, "agent", "device.re-enrolled", hostname, $"New credential issued (code \"{code.Label}\")");
+            db.Audit(now, "agent", "device.re-enrolled", hostname, $"New credential issued after approval (code \"{code.Label}\")");
         }
 
-        code.UseCount++;
         code.LastUsedAt = now;
         await db.SaveChangesAsync(http.RequestAborted);
         logger.LogInformation("Device {DeviceId} ({Hostname}) enrolled from {RemoteIp}.", device.Id, hostname, ip);

@@ -1,4 +1,4 @@
-namespace LabMonitor.Server.Data;
+﻿namespace LabMonitor.Server.Data;
 
 /// <summary>An enrolled lab computer. Identified by its server-issued <see cref="Id"/>, never by hardware.</summary>
 public sealed class Device
@@ -25,6 +25,14 @@ public sealed class Device
     public DateTimeOffset CredentialIssuedAt { get; set; }
 
     public bool IsBlocked { get; set; }
+
+    /// <summary>When this computer last asked for a new credential that an administrator has not approved yet.</summary>
+    public DateTimeOffset? ReEnrollmentRequestedAt { get; set; }
+
+    public string? ReEnrollmentRequestedFromIp { get; set; }
+
+    /// <summary>Until when an approved re-enrollment may receive a new credential.</summary>
+    public DateTimeOffset? ReEnrollmentApprovedUntil { get; set; }
 
     public DateTimeOffset EnrolledAt { get; set; }
 

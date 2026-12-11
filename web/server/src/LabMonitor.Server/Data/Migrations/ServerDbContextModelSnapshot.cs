@@ -247,6 +247,19 @@ namespace LabMonitor.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("primary_mac_address");
 
+                    b.Property<DateTimeOffset?>("ReEnrollmentApprovedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("re_enrollment_approved_until");
+
+                    b.Property<DateTimeOffset?>("ReEnrollmentRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("re_enrollment_requested_at");
+
+                    b.Property<string>("ReEnrollmentRequestedFromIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("re_enrollment_requested_from_ip");
+
                     b.Property<int?>("ReportedScanSeconds")
                         .HasColumnType("integer")
                         .HasColumnName("reported_scan_seconds");

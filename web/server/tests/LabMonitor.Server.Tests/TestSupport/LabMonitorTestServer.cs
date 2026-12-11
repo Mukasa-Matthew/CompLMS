@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Testcontainers.PostgreSql;
 
 namespace LabMonitor.Server.Tests.TestSupport;
@@ -26,8 +28,9 @@ public sealed class LabMonitorTestServer : IAsyncDisposable
     private readonly WebApplicationFactory<Program> _factory;
     private readonly List<HttpClient> _clients = [];
 
-    private LabMonitorTestServer(PostgreSqlContainer database, WebApplicationFactory<Program> factory, string adminPassword)
+    private LabMonitorTestServer(PostgreSqlContainer database, WebApplicationFactory<Program> factory, string adminPassword, FakeTimeProvider clock)
     {
+        Clock = clock;
         _database = database;
         _factory = factory;
         AdminPassword = adminPassword;
@@ -35,6 +38,9 @@ public sealed class LabMonitorTestServer : IAsyncDisposable
     }
 
     public string AdminPassword { get; }
+
+    /// <summary>The server's clock; starts at the real current time and moves only when advanced.</summary>
+    public FakeTimeProvider Clock { get; }
 
     /// <summary>Signed in as the bootstrap administrator once <see cref="StartAsync"/> returns.</summary>
     public HttpClient Admin { get; }
@@ -63,25 +69,33 @@ public sealed class LabMonitorTestServer : IAsyncDisposable
             configuration[key] = value;
         }
 
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureServices(collection =>
             {
                 collection.AddTransient<IStartupFilter, TestConnectionFilter>();
+                collection.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
                 services?.Invoke(collection);
             });
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(configuration));
         });
 
-        var server = new LabMonitorTestServer(database, factory, password);
+        var server = new LabMonitorTestServer(database, factory, password, clock);
         if (signIn)
         {
-            using var login = await server.Admin.PostAsJsonAsync("/api/ui/auth/login", new { username = "admin", password }, Ct);
-            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            await server.SignInAsync();
         }
 
         return server;
+    }
+
+    /// <summary>Signs <see cref="Admin"/> in again, e.g. after advancing <see cref="Clock"/> past the session lifetime.</summary>
+    public async Task SignInAsync()
+    {
+        using var login = await Admin.PostAsJsonAsync("/api/ui/auth/login", new { username = "admin", password = AdminPassword }, Ct);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
     public HttpClient CreateClient(string baseAddress = "https://localhost")
