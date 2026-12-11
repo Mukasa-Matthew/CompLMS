@@ -232,6 +232,7 @@ On any failure after step 4: print the rollback command and exit non-zero (no au
 
 Target: **LabMonitor VPS 196.43.140.132 (live; shared with Qio-Queue).** Not the Contabo production VPS.
 
+- [ ] **Step 0 (pre-check, read-only):** `sudo -u postgres psql -d labmonitor -c "SELECT count(*) FROM telemetry_samples"` and `df -h /var/lib/postgresql`. The migration deletes duplicate rows and builds one index; with millions of rows allow several minutes (`update.sh` waits up to 15) and keep free space above the table's size.
 - [ ] **Step 1:** On `main`, build the bundle exactly as in `DEPLOY.md` "Prepare locally" and `scp` it.
 - [ ] **Step 2:** Matthew: `cd ~/<bundle> && sudo bash update.sh`. Expected: both health checks pass; migrations `TelemetryDeviceTimestamp`, `ReEnrollmentApproval`, `EnrollmentCodeMaxUses` listed; port-80 status unchanged.
 - [ ] **Step 3: Real-flow checks:**
