@@ -1,9 +1,11 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
 // `npm run dev` proxies API calls to a locally running server (dotnet run, http://localhost:5180).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   build: {
     // The ASP.NET host serves this directory in production.
     outDir: '../server/src/LabMonitor.Server/wwwroot',
@@ -16,5 +18,11 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:5180',
     },
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    css: false,
+    restoreMocks: true,
   },
 });

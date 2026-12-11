@@ -48,7 +48,8 @@ export function Devices() {
   const chooseGroup = (value: string) => {
     setLocation(value);
     const query = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
-    value ? query.set('location', value) : query.delete('location');
+    if (value) query.set('location', value);
+    else query.delete('location');
     window.location.hash = `#/devices${query.size ? `?${query}` : ''}`;
   };
 

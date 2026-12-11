@@ -1,0 +1,153 @@
+/* The pre-redesign stylesheet sits in the lowest layer while pages move over, so it never overrides new styles. */
+@layer legacy, theme, base, components, utilities;
+@import '../styles.css' layer(legacy);
+@import 'tailwindcss';
+/* Inter, bundled locally; unicode-range means browsers download only the subsets a page uses. */
+@import '@fontsource-variable/inter/wght.css';
+
+/*
+ * Design tokens. Every colour in the app comes from here; components never use raw hex values.
+ * Status colours below 4.5:1 on white (online, degraded) are used only for shapes and fills;
+ * text uses the matching *-ink shade, which meets WCAG AA.
+ */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+  --color-navy: #10243d;
+  --color-navy-raised: #1a3352;
+  --color-navy-line: #2a4466;
+  --color-navy-ink: #c7d3e3;
+
+  --color-primary: #2563eb;
+  --color-primary-strong: #1d4ed8;
+  --color-primary-soft: #eef3fe;
+
+  --color-canvas: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-subtle: #f8fafc;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+
+  --color-online: #16a34a;
+  --color-online-ink: #15803d;
+  --color-online-soft: #ecfdf3;
+  --color-degraded: #d97706;
+  --color-degraded-ink: #b45309;
+  --color-degraded-soft: #fff7e8;
+  --color-offline: #dc2626;
+  --color-offline-ink: #b91c1c;
+  --color-offline-soft: #fef2f2;
+  --color-blocked: #64748b;
+  --color-blocked-ink: #475569;
+  --color-blocked-soft: #f1f5f9;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  /* One visible focus style everywhere (WCAG 2.4.7 / 2.4.11). */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  a {
+    color: var(--color-primary-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Shared form control look; used by Input, Select and Textarea. */
+  .control {
+    width: 100%;
+    min-height: 2.25rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    padding: 0.375rem 0.625rem;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+  }
+  .control::placeholder {
+    color: var(--color-muted);
+  }
+  .control:focus-visible {
+    outline-offset: 0;
+    border-color: var(--color-primary);
+  }
+  .control:disabled {
+    background: var(--color-subtle);
+    color: var(--color-muted);
+  }
+
+  /* Data tables: dense, aligned numbers, sticky header. */
+  .data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .data-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-subtle);
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+  .data-table td {
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.625rem 0.75rem;
+    vertical-align: middle;
+  }
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .data-table tbody tr[data-href] {
+    cursor: pointer;
+  }
+  .data-table tbody tr[data-href]:hover td {
+    background: var(--color-subtle);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
