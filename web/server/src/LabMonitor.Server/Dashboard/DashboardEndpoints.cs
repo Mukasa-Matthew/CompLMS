@@ -41,7 +41,7 @@ public static class DashboardEndpoints
         d.Id, d.Hostname, StatusOf(d, now, window), d.Location, d.Manufacturer, d.Model, d.SerialNumber, d.OsName, d.OsVersion,
         d.CpuName, d.MemoryTotalBytes, d.PrimaryIpAddress, d.DiskHealth, d.CpuPercent, d.MemoryPercent, d.MaxDiskUsagePercent,
         d.LastSeenAt, d.LastHeartbeatAt, d.AgentVersion, d.StatusReasons, d.PendingQueueItems, d.ClockSkewSeconds,
-        d.ReEnrollmentRequestedAt);
+        d.ReEnrollmentRequestedAt, d.ReEnrollmentApprovedUntil);
 
     private static async Task<IResult> OverviewAsync(ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
     {
@@ -376,7 +376,8 @@ public sealed record DeviceRow(
     string[] StatusReasons,
     int PendingQueueItems,
     int? ClockSkewSeconds,
-    DateTimeOffset? ReEnrollmentRequestedAt);
+    DateTimeOffset? ReEnrollmentRequestedAt,
+    DateTimeOffset? ReEnrollmentApprovedUntil);
 
 public sealed record ChangeRow(
     long Id,

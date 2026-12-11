@@ -119,7 +119,10 @@ export function Devices() {
                 {data.map((d) => (
                   <tr key={d.id} className="clickable" onClick={() => navigate('devices', d.id)}>
                     <td>
-                      <div className="strong">{d.hostname}</div>
+                      <div className="strong">
+                        {d.hostname}
+                        {d.reEnrollmentRequestedAt && <span className="badge amber inline-badge">Needs approval</span>}
+                      </div>
                       <div className="small muted">{d.location ?? 'No location'}</div>
                     </td>
                     <td>

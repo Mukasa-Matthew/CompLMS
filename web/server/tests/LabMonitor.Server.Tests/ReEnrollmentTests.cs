@@ -51,6 +51,25 @@ public class ReEnrollmentTests
     }
 
     [Fact]
+    public async Task Approval_is_shown_until_the_computer_reconnects()
+    {
+        await using var server = await LabMonitorTestServer.StartAsync();
+        var code = await server.CreateCodeAsync();
+        var installationId = Guid.NewGuid();
+        var (deviceId, _) = await server.EnrollDeviceAsync(installationId, code);
+        using var request = await server.EnrollAsync(code, installationId);
+
+        await ApproveAsync(server, deviceId, HttpStatusCode.NoContent);
+
+        var row = await DeviceRowAsync(server, deviceId);
+        Assert.Equal(
+            LabMonitor.Server.Agents.AgentEndpoints.ToStoredPrecision(server.Clock.GetUtcNow().AddHours(24)),
+            row.GetProperty("reEnrollmentApprovedUntil").GetDateTimeOffset());
+        using var reconnected = await server.EnrollAsync(code, installationId);
+        Assert.Equal(JsonValueKind.Null, (await DeviceRowAsync(server, deviceId)).GetProperty("reEnrollmentApprovedUntil").ValueKind);
+    }
+
+    [Fact]
     public async Task Approval_expires_after_24_hours()
     {
         await using var server = await LabMonitorTestServer.StartAsync();
@@ -162,10 +181,15 @@ public class ReEnrollmentTests
     /// <summary>Reads the pending request time as the dashboard's device list shows it.</summary>
     private static async Task<DateTimeOffset?> RequestedAtAsync(LabMonitorTestServer server, Guid deviceId)
     {
-        var rows = await server.Admin.GetFromJsonAsync<JsonElement>("/api/ui/devices", Ct);
-        var row = rows.EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == deviceId);
+        var row = await DeviceRowAsync(server, deviceId);
         var value = row.GetProperty("reEnrollmentRequestedAt");
         return value.ValueKind == JsonValueKind.Null ? null : value.GetDateTimeOffset();
+    }
+
+    private static async Task<JsonElement> DeviceRowAsync(LabMonitorTestServer server, Guid deviceId)
+    {
+        var rows = await server.Admin.GetFromJsonAsync<JsonElement>("/api/ui/devices", Ct);
+        return rows.EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == deviceId);
     }
 
     private static async Task ApproveAsync(LabMonitorTestServer server, Guid deviceId, HttpStatusCode expected)
