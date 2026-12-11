@@ -1,15 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Net.Http.Headers;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Testcontainers.PostgreSql;
+using LabMonitor.Server.Tests.TestSupport;
 
 namespace LabMonitor.Server.Tests;
 
@@ -18,22 +11,11 @@ public class ServerTests
     [Fact]
     public async Task Login_requires_valid_credentials_and_is_rate_limited()
     {
-        await using var database = new PostgreSqlBuilder("postgres:17-alpine").Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        var password = RandomNumberGenerator.GetHexString(32);
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.ConfigureServices(services => services.AddTransient<IStartupFilter, TestConnectionFilter>());
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:LabMonitor"] = database.GetConnectionString(),
-                ["LabMonitor:BootstrapAdminPassword"] = password,
-                ["LabMonitor:LoginPermitsPerMinute"] = "2",
-            }));
-        });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-        client.DefaultRequestHeaders.Add("X-LabMonitor-Request", "1");
+        await using var server = await LabMonitorTestServer.StartAsync(
+            settings: new Dictionary<string, string?> { ["LabMonitor:LoginPermitsPerMinute"] = "2" },
+            signIn: false);
+        var password = server.AdminPassword;
+        var client = server.Admin;
         var wrong = await client.PostAsJsonAsync("/api/ui/auth/login", new { username = "admin", password = "invalid" }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         var valid = await client.PostAsJsonAsync("/api/ui/auth/login", new { username = "admin", password }, TestContext.Current.CancellationToken);
@@ -85,19 +67,8 @@ public class ServerTests
     [Fact]
     public async Task Forwarded_headers_are_accepted_only_from_loopback()
     {
-        await using var database = new PostgreSqlBuilder("postgres:17-alpine").Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.ConfigureServices(services => services.AddTransient<IStartupFilter, TestConnectionFilter>());
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:LabMonitor"] = database.GetConnectionString(),
-                ["LabMonitor:BootstrapAdminPassword"] = RandomNumberGenerator.GetHexString(32),
-            }));
-        });
-        using var client = factory.CreateClient();
+        await using var server = await LabMonitorTestServer.StartAsync(signIn: false);
+        var client = server.CreateClient("http://localhost");
         using var trusted = new HttpRequestMessage(HttpMethod.Get, "/healthz");
         trusted.Headers.Add("X-Test-Remote", "127.0.0.1");
         trusted.Headers.Add("X-Forwarded-For", "198.51.100.23");
@@ -110,24 +81,5 @@ public class ServerTests
         untrusted.Headers.Add("X-Forwarded-Proto", "https");
         using var second = await client.SendAsync(untrusted, TestContext.Current.CancellationToken);
         Assert.Equal("192.0.2.10|http", second.Headers.GetValues("X-Test-Observed").Single());
-    }
-
-    public sealed class TestConnectionFilter : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use(async (context, nextMiddleware) =>
-            {
-                if (IPAddress.TryParse(context.Request.Headers["X-Test-Remote"].ToString(), out var remote))
-                    context.Connection.RemoteIpAddress = remote;
-                context.Response.OnStarting(() =>
-                {
-                    context.Response.Headers["X-Test-Observed"] = $"{context.Connection.RemoteIpAddress}|{context.Request.Scheme}";
-                    return Task.CompletedTask;
-                });
-                await nextMiddleware();
-            });
-            next(app);
-        };
     }
 }

@@ -137,6 +137,14 @@ public sealed class TelemetrySample
 
     public DateTimeOffset Timestamp { get; set; }
 
+    /// <summary>
+    /// The sample time exactly as the agent sent it (device clock). Retries can carry the same
+    /// sample under a new report id, and the clock correction applied to <see cref="Timestamp"/>
+    /// may differ between attempts, so this is the de-duplication key. Null for rows written by
+    /// server builds that predate the column.
+    /// </summary>
+    public DateTimeOffset? DeviceTimestamp { get; set; }
+
     public double? CpuPercent { get; set; }
 
     public double? MemoryPercent { get; set; }

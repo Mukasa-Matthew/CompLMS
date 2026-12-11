@@ -500,6 +500,10 @@ namespace LabMonitor.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
 
+                    b.Property<DateTimeOffset?>("DeviceTimestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("device_timestamp");
+
                     b.Property<string>("Disks")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -533,6 +537,10 @@ namespace LabMonitor.Server.Data.Migrations
 
                     b.HasIndex("Timestamp")
                         .HasDatabaseName("ix_telemetry_samples_timestamp");
+
+                    b.HasIndex("DeviceId", "DeviceTimestamp")
+                        .IsUnique()
+                        .HasDatabaseName("ix_telemetry_samples_device_id_device_timestamp");
 
                     b.HasIndex("DeviceId", "Timestamp")
                         .HasDatabaseName("ix_telemetry_samples_device_id_timestamp");

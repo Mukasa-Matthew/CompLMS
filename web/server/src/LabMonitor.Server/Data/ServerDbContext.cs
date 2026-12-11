@@ -58,6 +58,7 @@ public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) :
         {
             e.ToTable("telemetry_samples");
             e.HasIndex(t => new { t.DeviceId, t.Timestamp });
+            e.HasIndex(t => new { t.DeviceId, t.DeviceTimestamp }).IsUnique();
             e.HasIndex(t => t.Timestamp);
             e.Property(t => t.Disks).HasColumnType("jsonb");
             e.HasOne<Device>().WithMany().HasForeignKey(t => t.DeviceId).OnDelete(DeleteBehavior.Cascade);

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
 using Microsoft.AspNetCore.Mvc;
@@ -245,26 +245,71 @@ public static class AgentEndpoints
     {
         var device = http.GetDevice();
         var now = time.GetUtcNow();
+        var ct = http.RequestAborted;
         if (report.ReportId == Guid.Empty)
         {
             return Results.BadRequest();
         }
 
-        if (await db.ProcessedReports.AnyAsync(r => r.ReportId == report.ReportId, http.RequestAborted))
+        for (var attempt = 1; ; attempt++)
         {
-            return Results.Conflict();
-        }
+            // 409 only for a report id already stored. Samples already stored are skipped instead:
+            // the agent re-sends a merged batch under a new id when an acknowledgement was lost.
+            if (await db.ProcessedReports.AnyAsync(r => r.ReportId == report.ReportId, ct))
+            {
+                return Results.Conflict();
+            }
 
+            await AddTelemetryAsync(report, device, db, now, options.Value, ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(new AgentAcknowledgement(true, now));
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            {
+                if (attempt > 1)
+                {
+                    // Still racing another upload: ask the agent to retry later rather than discard new samples.
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }
+
+                // A concurrent upload stored some of these samples (or this report) first: start over.
+                db.ChangeTracker.Clear();
+                device = await db.Devices.FirstAsync(d => d.Id == device.Id, ct);
+                device.LastSeenAt = now;
+                device.LastIpAddress = http.Connection.RemoteIpAddress?.ToString();
+            }
+        }
+    }
+
+    private static async Task AddTelemetryAsync(
+        TelemetryReport report, Device device, ServerDbContext db, DateTimeOffset now, ServerOptions options, CancellationToken ct)
+    {
         db.ProcessedReports.Add(new ProcessedReport { ReportId = report.ReportId, DeviceId = device.Id, Kind = "telemetry", ReceivedAt = now });
         UpdateHeader(device, report.Hostname, report.AgentVersion);
 
-        var oldest = now.AddDays(-options.Value.TelemetryRetentionDays);
+        var samples = (report.Samples ?? []).Take(MaxSamplesPerReport).ToList();
+        var stored = new HashSet<DateTimeOffset>();
+        if (samples.Count > 0)
+        {
+            var first = ToStoredPrecision(samples.Min(s => s.TimestampUtc));
+            var last = ToStoredPrecision(samples.Max(s => s.TimestampUtc));
+            var existing = await db.Telemetry
+                .Where(t => t.DeviceId == device.Id && t.DeviceTimestamp >= first && t.DeviceTimestamp <= last)
+                .Select(t => t.DeviceTimestamp!.Value)
+                .ToListAsync(ct);
+            stored.UnionWith(existing);
+        }
+
+        var oldest = now.AddDays(-options.TelemetryRetentionDays);
         var newest = now.AddMinutes(10);
         TelemetrySample? latest = null;
-        foreach (var sample in (report.Samples ?? []).Take(MaxSamplesPerReport))
+        foreach (var sample in samples)
         {
             var timestamp = ToServerClock(device, sample.TimestampUtc);
-            if (timestamp < oldest || timestamp > newest)
+            var deviceTimestamp = ToStoredPrecision(sample.TimestampUtc);
+            if (timestamp < oldest || timestamp > newest || !stored.Add(deviceTimestamp))
             {
                 continue;
             }
@@ -276,6 +321,7 @@ public static class AgentEndpoints
             {
                 DeviceId = device.Id,
                 Timestamp = timestamp,
+                DeviceTimestamp = deviceTimestamp,
                 CpuPercent = Text.Percent(sample.CpuPercent),
                 MemoryPercent = Text.Percent(sample.MemoryUsagePercent),
                 MemoryTotalBytes = Text.ToInt64(sample.MemoryTotalBytes),
@@ -298,9 +344,14 @@ public static class AgentEndpoints
             device.MemoryPercent = latest.MemoryPercent;
             device.MaxDiskUsagePercent = latest.MaxDiskUsagePercent;
         }
-
-        return await SaveReportAsync(db, now, http.RequestAborted);
     }
+
+    /// <summary>
+    /// PostgreSQL keeps microseconds; .NET times carry 100 ns ticks. Comparing at the stored
+    /// precision makes a re-sent sample match the row already in the database.
+    /// </summary>
+    public static DateTimeOffset ToStoredPrecision(DateTimeOffset value) =>
+        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     /// <summary>Shifts a device timestamp by the clock offset measured at the last heartbeat, when it is significant.</summary>
     public static DateTimeOffset ToServerClock(Device device, DateTimeOffset deviceTime) =>
