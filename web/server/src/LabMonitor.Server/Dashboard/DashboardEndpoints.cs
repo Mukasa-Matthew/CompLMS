@@ -16,6 +16,7 @@ public static class DashboardEndpoints
     {
         api.MapGet("/overview", OverviewAsync);
         api.MapGet("/devices", DevicesAsync);
+        api.MapGet("/devices/map", DeviceMapAsync);
         api.MapGet("/devices/{id:guid}", DeviceAsync);
         api.MapGet("/devices/{id:guid}/software", DeviceSoftwareAsync);
         api.MapGet("/devices/{id:guid}/telemetry", DeviceTelemetryAsync);
@@ -32,9 +33,12 @@ public static class DashboardEndpoints
     }
 
     public static string StatusOf(Device device, DateTimeOffset now, TimeSpan onlineWindow) =>
-        device.IsBlocked ? "blocked"
-        : device.LastHeartbeatAt is not { } last || now - last > onlineWindow ? "offline"
-        : device.HealthStatus == "degraded" ? "degraded"
+        StatusOf(device.IsBlocked, device.LastHeartbeatAt, device.HealthStatus, now, onlineWindow);
+
+    private static string StatusOf(bool isBlocked, DateTimeOffset? lastHeartbeatAt, string? healthStatus, DateTimeOffset now, TimeSpan onlineWindow) =>
+        isBlocked ? "blocked"
+        : lastHeartbeatAt is not { } last || now - last > onlineWindow ? "offline"
+        : healthStatus == "degraded" ? "degraded"
         : "online";
 
     private static DeviceRow ToRow(Device d, DateTimeOffset now, TimeSpan window) => new(
@@ -71,6 +75,10 @@ public static class DashboardEndpoints
                 .OrderBy(l => l.location == "" ? 1 : 0).ThenBy(l => l.location)
                 .ToList(),
             attention,
+            reEnrollmentRequests = rows
+                .Where(r => r.ReEnrollmentRequestedAt is not null && r.ReEnrollmentApprovedUntil is null)
+                .OrderBy(r => r.ReEnrollmentRequestedAt)
+                .ToList(),
             recentChanges = recent,
             serverTimeUtc = now,
         });
@@ -78,8 +86,30 @@ public static class DashboardEndpoints
 
     private static async Task<IResult> DevicesAsync(
         ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct,
-        string? search = null, string? status = null, string? location = null)
+        string? search = null, string? status = null, string? location = null,
+        int? limit = null, int offset = 0, string? sort = null, string? dir = null)
     {
+        if (limit is not null && (limit < 1 || limit > MaxPageSize))
+        {
+            return Results.BadRequest(new { error = $"limit must be between 1 and {MaxPageSize}." });
+        }
+
+        if (offset < 0)
+        {
+            return Results.BadRequest(new { error = "offset cannot be negative." });
+        }
+
+        var sortKey = sort ?? "hostname";
+        if (!DeviceSorts.ContainsKey(sortKey))
+        {
+            return Results.BadRequest(new { error = $"sort must be one of: {string.Join(", ", DeviceSorts.Keys)}." });
+        }
+
+        if (dir is not (null or "asc" or "desc"))
+        {
+            return Results.BadRequest(new { error = "dir must be asc or desc." });
+        }
+
         var now = time.GetUtcNow();
         var window = options.Value.OnlineWindow;
         var query = db.Devices.AsNoTracking();
@@ -105,7 +135,57 @@ public static class DashboardEndpoints
             rows = rows.Where(r => r.Status == status);
         }
 
-        return Results.Ok(rows.ToList());
+        if (limit is null)
+        {
+            return Results.Ok(rows.ToList());
+        }
+
+        var filtered = rows.ToList();
+        var sorted = SortDevices(filtered, DeviceSorts[sortKey], descending: dir == "desc");
+        return Results.Ok(new { rows = sorted.Skip(offset).Take(limit.Value).ToList(), total = filtered.Count });
+    }
+
+    private const int MaxPageSize = 500;
+
+    /// <summary>Problems first when sorting by status.</summary>
+    private static readonly Dictionary<string, int> StatusRank = new() { ["offline"] = 0, ["degraded"] = 1, ["blocked"] = 2, ["online"] = 3 };
+
+    /// <summary>Sortable columns of the computer list. A null key always sorts last, whatever the direction.</summary>
+    private static readonly Dictionary<string, Func<DeviceRow, IComparable?>> DeviceSorts = new()
+    {
+        ["hostname"] = r => r.Hostname.ToLowerInvariant(),
+        ["status"] = r => StatusRank.GetValueOrDefault(r.Status, 9),
+        ["location"] = r => r.Location?.ToLowerInvariant(),
+        ["lastSeen"] = r => r.LastSeenAt,
+        ["cpu"] = r => r.CpuPercent,
+        ["memory"] = r => r.MemoryPercent,
+        ["disk"] = r => r.MaxDiskUsagePercent,
+    };
+
+    private static IEnumerable<DeviceRow> SortDevices(IEnumerable<DeviceRow> rows, Func<DeviceRow, IComparable?> key, bool descending)
+    {
+        var known = rows.Where(r => key(r) is not null);
+        var ordered = descending ? known.OrderByDescending(key) : known.OrderBy(key);
+        return ordered.ThenBy(r => r.Hostname, StringComparer.OrdinalIgnoreCase)
+            .Concat(rows.Where(r => key(r) is null).OrderBy(r => r.Hostname, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>One small entry per computer for the overview's lab map; light enough for thousands of PCs.</summary>
+    private static async Task<IResult> DeviceMapAsync(ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var window = options.Value.OnlineWindow;
+        var devices = await db.Devices.AsNoTracking()
+            .OrderBy(d => d.Location == null).ThenBy(d => d.Location).ThenBy(d => d.Hostname)
+            .Select(d => new { d.Id, d.Hostname, d.Location, d.IsBlocked, d.LastHeartbeatAt, d.HealthStatus })
+            .ToListAsync(ct);
+        return Results.Ok(devices.Select(d => new
+        {
+            id = d.Id,
+            hostname = d.Hostname,
+            location = d.Location,
+            status = StatusOf(d.IsBlocked, d.LastHeartbeatAt, d.HealthStatus, now, window),
+        }));
     }
 
     private static async Task<IResult> DeviceAsync(Guid id, ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
