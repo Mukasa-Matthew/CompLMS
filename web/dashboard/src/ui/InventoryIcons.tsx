@@ -5,7 +5,7 @@ import { resolveDeviceIllustration, resolveOperatingSystem, resolveSoftwareIcon 
 export function SoftwareIcon({ name, publisher, size = 26 }: { name: string; publisher?: string | null; size?: number }) {
   const src = resolveSoftwareIcon(name, publisher);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  if (!src || src === failedSrc) return <span className="inline-grid shrink-0 place-items-center rounded bg-primary-soft text-primary" style={{ width: size, height: size }} aria-hidden="true"><AppWindow size={Math.round(size * 0.65)} /></span>;
+  if (!src || src === failedSrc) return <span className={size > 32 ? 'inline-grid size-11 shrink-0 place-items-center rounded bg-primary-soft text-primary' : 'inline-grid size-7 shrink-0 place-items-center rounded bg-primary-soft text-primary'} aria-hidden="true"><AppWindow className={size > 32 ? 'size-7' : 'size-4'} /></span>;
   return <img src={src} alt="" aria-hidden="true" width={size} height={size} className="shrink-0 object-contain" onError={() => setFailedSrc(src)} />;
 }
 

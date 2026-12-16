@@ -158,9 +158,7 @@ function Uses({ code: c }: { code: EnrollmentCode }) {
   return (
     <div className="min-w-32">
       <span className="text-ink tabular-nums">{c.useCount.toLocaleString()} of {c.maxUses.toLocaleString()}</span>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line" role="meter" aria-label={`Computers enrolled with the ${c.label} code`} aria-valuemin={0} aria-valuemax={c.maxUses} aria-valuenow={c.useCount}>
-        <div className={cn('h-full rounded-full', share >= 90 ? 'bg-degraded' : 'bg-primary')} style={{ width: `${share}%` }} />
-      </div>
+      <meter className={`mt-1 h-1.5 w-full ${share >= 90 ? 'text-degraded' : 'text-primary'}`} value={c.useCount} min="0" max={c.maxUses} aria-label={`Computers enrolled with the ${c.label} code`} aria-valuemin={0} aria-valuemax={c.maxUses} aria-valuenow={c.useCount} />
     </div>
   );
 }

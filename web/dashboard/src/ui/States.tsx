@@ -9,7 +9,7 @@ export function Loading({ rows = 3, className }: { rows?: number; className?: st
     <div role="status" aria-live="polite" className={cn('grid gap-2.5 p-4', className)}>
       <span className="sr-only">Loading…</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="h-4 animate-pulse rounded-sm bg-line" style={{ width: `${90 - i * 15}%` }} />
+        <div key={i} className={cn('h-4 animate-pulse rounded-sm bg-line', i % 3 === 0 ? 'w-11/12' : i % 3 === 1 ? 'w-3/4' : 'w-1/2')} />
       ))}
     </div>
   );

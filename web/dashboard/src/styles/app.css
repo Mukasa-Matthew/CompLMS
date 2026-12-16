@@ -72,6 +72,17 @@
   progress::-webkit-progress-bar { background: var(--color-primary-soft); }
   progress::-webkit-progress-value { background: var(--color-primary); }
   progress::-moz-progress-bar { background: var(--color-primary); }
+  meter {
+    appearance: none;
+    border: 0;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: var(--color-primary-soft);
+  }
+  meter::-webkit-meter-bar { background: var(--color-primary-soft); border: 0; }
+  meter::-webkit-meter-optimum-value,
+  meter::-webkit-meter-suboptimum-value,
+  meter::-webkit-meter-even-less-good-value { background: currentColor; }
 
   html {
     background: var(--color-canvas);

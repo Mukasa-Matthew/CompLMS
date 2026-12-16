@@ -166,15 +166,14 @@ export function LineChart({ times, series, width = 640, height = 260, label = 'P
       {hoverTime !== undefined && hover !== null && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-2 z-10 grid gap-0.5 rounded-md border border-line bg-surface px-2.5 py-2 text-xs shadow-[0_8px_24px_-8px_rgb(16_36_61/0.3)] tabular-nums"
-          style={tooltipLeft > 60 ? { right: `${100 - tooltipLeft + 1}%` } : { left: `${tooltipLeft + 1}%` }}
+          className={`pointer-events-none absolute top-2 z-10 grid gap-0.5 rounded-md border border-line bg-surface px-2.5 py-2 text-xs shadow-[0_8px_24px_-8px_rgb(16_36_61/0.3)] tabular-nums ${tooltipLeft > 60 ? 'right-2' : 'left-2'}`}
         >
           <div className="font-semibold">{when(hoverTime)}</div>
           {series.map((s) => {
             const v = s.values[hover];
             return (
               <div key={s.key} className="flex items-center gap-1.5">
-                <span className="size-2 rounded-[2px]" style={{ background: s.color }} />
+                <svg className="size-2" aria-hidden="true"><rect width="8" height="8" rx="2" fill={s.color} /></svg>
                 {s.label}: {v === null || v === undefined ? '—' : `${v.toFixed(1)}%`}
               </div>
             );
@@ -193,7 +192,7 @@ export function Legend({ series }: { series: Series[] }) {
         const stats = seriesStats(s.values);
         return (
           <li key={s.key} className="flex items-center gap-2">
-            <span aria-hidden="true" className="h-0.5 w-4 rounded-full" style={{ background: s.color, height: 3 }} />
+            <svg aria-hidden="true" className="h-1 w-4"><line x1="0" x2="16" y1="2" y2="2" stroke={s.color} strokeWidth="3" strokeLinecap="round" /></svg>
             <span className="font-medium">{s.label}</span>
             <span className="text-muted tabular-nums">{stats ? `average ${Math.round(stats.average)}%, peak ${Math.round(stats.peak)}%` : 'no data'}</span>
           </li>

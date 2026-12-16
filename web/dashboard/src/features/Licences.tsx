@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useApi } from '../hooks';
-import { cn } from '../lib/cn';
 import { link } from '../router';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -51,10 +50,7 @@ export function LicencesPanel({ packageId, archived, refreshKey }: { packageId: 
           <div className="grid gap-3">
             <div>
               <p className="text-sm text-ink"><span className="text-lg font-semibold tabular-nums">{data.used}</span> of <span className="tabular-nums">{data.seats}</span> licences in use</p>
-              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-line" role="meter" aria-label="Licences in use" aria-valuemin={0} aria-valuemax={data.seats} aria-valuenow={data.used}>
-                <div className={cn('h-full rounded-full', full ? 'bg-offline' : data.used / data.seats >= 0.8 ? 'bg-degraded' : 'bg-primary')}
-                  style={{ width: `${Math.min(100, (data.used / data.seats) * 100)}%` }} />
-              </div>
+              <meter className={`mt-1.5 h-2 w-full ${full ? 'text-offline' : data.used / data.seats >= 0.8 ? 'text-degraded' : 'text-primary'}`} value={data.used} min="0" max={data.seats} aria-label="Licences in use" aria-valuemin={0} aria-valuemax={data.seats} aria-valuenow={data.used} />
               {full && <p className="mt-2 text-sm text-ink">All licences are in use. Installing on another computer is blocked until one is freed or you record more.</p>}
             </div>
             {data.computers.length > 0 && (

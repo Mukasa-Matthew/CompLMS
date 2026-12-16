@@ -2,6 +2,13 @@
 
 Updated 16 December 2026. This is a handover record, not a production-readiness assessment. Inspect the current code and Git diff before acting; `docs/implementation-progress.md` contains historical milestones and may be stale.
 
+## 16 December 2026: dashboard CSP-safe styling pass (in progress)
+
+- Replaced the Sonner toast component, which injects a runtime stylesheet, with the dashboard's own static-CSS notification component. It retains success/error announcements and action buttons without requiring `unsafe-inline`.
+- Removed dashboard JSX `style` attributes from usage and licence/enrollment meters, loading placeholders, chart labels/tooltips and fallback icons. Meters now use native accessible elements and SVG uses presentation attributes instead of CSS style attributes.
+- Dashboard verification: `npx tsc -b --noEmit`, `npx eslint src`, and `npx vitest run` passed: **25 files, 112 tests**. `npm run build` passed and refreshed the committed server `wwwroot` bundle. Vitest still prints the existing jsdom canvas warning.
+- Browser screenshots and a real CSP-console check remain unfinished in this workspace: the only available Chromium binary is a Snap package that cannot start because its sandbox has an invalid/missing `/home/matthew` mount. No production browser or server was accessed. The requested page-by-page responsive review (Overview, Computers, detail, Changes, Software and remaining Settings pages) is still outstanding.
+
 ## 16 December 2026: production update to commit 03c063f (Claude, run by Matthew)
 
 - The working tree was committed to `feat/software-deployment` (PR #13, not merged). The release was published from a clean checkout of `03c063f` (server DLL SHA-256 `c42ef33f…6804`, dashboard index `6176f3a3…00f9`). Before upload it was run locally against a database at production's 19-migration state; it applied the two new migrations and answered healthy.
