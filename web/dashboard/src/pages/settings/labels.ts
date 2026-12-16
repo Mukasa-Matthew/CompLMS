@@ -9,6 +9,18 @@ export function codeStatus(code: EnrollmentCode, now = new Date()): [string, Ton
   return code.active ? ['Active', 'success'] : ['Inactive', 'neutral'];
 }
 
+/** "in 3 days", "in 12 months", "today", or null once passed or when there is no expiry. */
+export function expiresIn(expiresAt: string | null, now = new Date()): { text: string; soon: boolean } | null {
+  if (!expiresAt) return null;
+  const days = Math.ceil((new Date(expiresAt).getTime() - now.getTime()) / 86_400_000);
+  if (days <= 0) return null;
+  const soon = days <= 7;
+  if (days === 1) return { text: 'tomorrow', soon };
+  if (days < 45) return { text: `in ${days} days`, soon };
+  const months = Math.round(days / 30.4);
+  return { text: months >= 12 && months < 18 ? 'in 1 year' : months >= 18 ? `in ${Math.round(months / 12)} years` : `in ${months} months`, soon };
+}
+
 const auditLabels: Record<string, string> = {
   'admin.created': 'Added an administrator',
   'admin.deleted': 'Removed an administrator',

@@ -21,6 +21,24 @@ describe('Settings', () => {
     expect(await screen.findByRole('dialog', { name: 'Copy the new code' })).toHaveTextContent('LM-SECRET-CODE-1234');
   });
 
+  it('lists active codes plainly and keeps old ones out of the way', async () => {
+    const base = { createdAt: '2026-12-10T12:23:00Z', createdBy: 'admin', lastUsedAt: null, revokedAt: null };
+    vi.spyOn(api, 'get').mockResolvedValue([
+      { ...base, id: 'c1', label: 'TEST 1', hint: 'YUTK', expiresAt: '2099-12-10T00:00:00Z', useCount: 1, maxUses: null, active: true },
+      { ...base, id: 'c2', label: 'Main Lab', hint: 'ABCD', expiresAt: '2099-12-10T00:00:00Z', useCount: 12, maxUses: 40, active: true },
+      { ...base, id: 'c3', label: 'Old Lab', hint: 'ZZZZ', expiresAt: null, useCount: 3, maxUses: null, active: false, revokedAt: '2026-12-12T00:00:00Z' },
+    ]);
+    const { container } = render(<Settings username="admin" tab="enrollment" />);
+    const table = await screen.findByRole('region', { name: 'Active enrollment codes table' });
+    expect(within(table).getByText('1 enrolled')).toBeInTheDocument();
+    expect(within(table).getByText('No limit')).toBeInTheDocument();
+    expect(within(table).getByRole('meter', { name: 'Computers enrolled with the Main Lab code' })).toHaveAttribute('aria-valuenow', '12');
+    expect(within(table).queryByText('Old Lab')).toBeNull();
+    expect(screen.getByText('Show 1 expired or revoked code')).toBeInTheDocument();
+    expect(screen.queryByText(/any number/)).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
   it('lets an administrator remove others but not themselves', async () => {
     vi.spyOn(api, 'get').mockResolvedValue([
       { id: 'u1', username: 'admin', createdAt: '2026-12-01T00:00:00Z', lastLoginAt: null },
