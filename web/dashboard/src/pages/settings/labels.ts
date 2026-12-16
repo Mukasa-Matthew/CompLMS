@@ -26,6 +26,22 @@ const auditLabels: Record<string, string> = {
   'enrollment-code.created': 'Created an enrollment code',
   'enrollment-code.revoked': 'Revoked an enrollment code',
   'group.scan-setting': 'Changed a lab scan interval',
+  'catalog.artifact.uploaded': 'Uploaded an installer',
+  'catalog.artifact.analyzed': 'Installer analyzed',
+  'management.activated': 'Activated remote management',
+  'management.recovery.started': 'Started management recovery',
+  'management.key.created': 'Created a task signing key',
+  'management.key.activated': 'Activated a task signing key',
+  'management.key.retired': 'Retired a task signing key',
+  'management.key.revoked': 'Revoked a task signing key',
+  'management.role.bootstrap': 'Provisioned the first management administrator',
+  'management.role.granted': 'Granted a management role',
+  'management.role.revoked': 'Revoked a management role',
+  'management.task.created': 'Sent a management task',
+  'management.task.leased': 'Computer received a task',
+  'management.task.completed': 'Computer reported a task result',
+  'management.task.canceled': 'Canceled a management task',
+  'management.task.review-closed': 'Closed a task review',
 };
 
 export function auditLabel(action: string): string {

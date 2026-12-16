@@ -5,6 +5,7 @@ import { cn } from '../lib/cn';
 import { link } from '../router';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/States';
+import { OperatingSystemIcon, SoftwareIcon } from '../ui/InventoryIcons';
 
 const categoryLabels: Record<string, string> = {
   computer: 'Computer',
@@ -39,12 +40,13 @@ export function ChangeFeed({ changes, showDevice = true }: { changes: ChangeRow[
         const Icon = kind.icon;
         return (
           <li key={c.id} className="flex items-start gap-3 px-4 py-3">
-            <span className={cn('mt-0.5 grid size-6 shrink-0 place-items-center rounded-full', kind.className)}>
+            {c.category === 'software' ? <SoftwareIcon name={c.subject} size={24} /> : c.category === 'operatingSystem' ? <OperatingSystemIcon name="Windows" /> : <span className={cn('mt-0.5 grid size-6 shrink-0 place-items-center rounded-full', kind.className)}>
               <Icon className="size-3.5" aria-hidden="true" />
               <span className="sr-only">{kind.label}</span>
-            </span>
+            </span>}
             <div className="min-w-0 flex-1">
               <p className="break-words text-ink">{c.summary}</p>
+              {!showDevice && (c.previousValue || c.currentValue) && <dl className="mt-2 grid gap-1 text-xs text-muted"><div><dt className="inline font-medium">Previous: </dt><dd className="inline break-words">{c.previousValue ?? '—'}</dd></div><div><dt className="inline font-medium">Current: </dt><dd className="inline break-words">{c.currentValue ?? '—'}</dd></div></dl>}
               <p className="mt-0.5 text-xs text-muted">
                 {showDevice && (
                   <>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 export interface Series {
   key: string;
@@ -13,13 +13,15 @@ interface Props {
   /** Chart width in SVG units; it scales to the container. */
   width?: number;
   height?: number;
+  label?: string;
+  maxGapMs?: number;
 }
 
 const PAD = { top: 12, right: 14, bottom: 26, left: 40 };
 
 /** Average and peak of a series, ignoring gaps; null when there is no data. */
 export function seriesStats(values: (number | null)[]): { average: number; peak: number } | null {
-  const known = values.filter((v): v is number => v !== null);
+  const known = values.filter((v): v is number => v !== null && Number.isFinite(v));
   if (known.length === 0) return null;
   return { average: known.reduce((a, b) => a + b, 0) / known.length, peak: Math.max(...known) };
 }
@@ -30,9 +32,10 @@ const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: '
  * Percentage (0–100) line chart over time. Gaps in data break the line.
  * Pointer users hover; keyboard users focus the chart and use the arrow keys, Home and End.
  */
-export function LineChart({ times, series, width = 900, height = 260 }: Props) {
+export function LineChart({ times, series, width = 640, height = 260, label = 'Performance chart', maxGapMs }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const gradientId = useId().replaceAll(':', '');
 
   const innerW = width - PAD.left - PAD.right;
   const innerH = height - PAD.top - PAD.bottom;
@@ -45,37 +48,40 @@ export function LineChart({ times, series, width = 900, height = 260 }: Props) {
 
   // A gap of more than 3x the typical sample spacing means the PC was off; don't draw across it.
   const gap = useMemo(() => {
-    if (times.length < 3) return Infinity;
-    const deltas = times.slice(1).map((t, i) => t - (times[i] ?? t)).sort((a, b) => a - b);
-    return (deltas[Math.floor(deltas.length / 2)] ?? 0) * 3 + 60_000;
-  }, [times]);
+    if (maxGapMs !== undefined) return maxGapMs;
+    if (times.length < 3) return 5 * 60_000;
+    const deltas = times.slice(1).map((t, i) => t - (times[i] ?? t)).filter((d) => d > 0).sort((a, b) => a - b);
+    return (deltas[Math.floor((deltas.length - 1) / 2)] ?? 0) * 3 + 60_000;
+  }, [times, maxGapMs]);
 
   const paths = series.map((s) => {
-    let d = '';
-    let pen = false;
+    const segments: { t: number; value: number; index: number }[][] = [];
+    let current: { t: number; value: number; index: number }[] = [];
     s.values.forEach((v, i) => {
       const t = times[i];
       const prev = times[i - 1];
-      if (v === null || t === undefined) {
-        pen = false;
+      if (v === null || v === undefined || !Number.isFinite(v) || t === undefined || !Number.isFinite(t)) {
+        if (current.length) segments.push(current);
+        current = [];
         return;
       }
       const broken = prev !== undefined && t - prev > gap;
-      d += `${pen && !broken ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`;
-      pen = true;
+      if (broken && current.length) { segments.push(current); current = []; }
+      current.push({ t, value: v, index: i });
     });
-    return { ...s, d };
+    if (current.length) segments.push(current);
+    return { ...s, segments };
   });
 
   const xTicks = useMemo(() => {
-    const count = 6;
+    const count = width <= 600 ? 4 : 6;
     const showDate = span > 36 * 3600_000;
     return Array.from({ length: count }, (_, i) => {
       const t = t0 + (span * i) / (count - 1);
       const label = new Date(t).toLocaleString(undefined, showDate ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' });
       return { t, label };
     });
-  }, [t0, span]);
+  }, [t0, span, width]);
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const svg = svgRef.current;
@@ -87,17 +93,19 @@ export function LineChart({ times, series, width = 900, height = 260 }: Props) {
     for (let i = 1; i < times.length; i++) {
       if (Math.abs((times[i] ?? 0) - target) < Math.abs((times[best] ?? 0) - target)) best = i;
     }
-    setHover(best);
+    setHover(Math.abs((times[best] ?? 0) - target) > gap / 2 ? null : best);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (times.length === 0) return;
-    const last = times.length - 1;
+    const readable = times.map((_, i) => i).filter((i) => series.some((s) => s.values[i] != null && Number.isFinite(s.values[i])));
+    if (readable.length === 0) return;
+    const position = hover === null ? -1 : readable.indexOf(hover);
+    const last = readable.length - 1;
     const next =
-      e.key === 'ArrowRight' ? (hover === null ? 0 : Math.min(last, hover + 1))
-      : e.key === 'ArrowLeft' ? (hover === null ? last : Math.max(0, hover - 1))
-      : e.key === 'Home' ? 0
-      : e.key === 'End' ? last
+      e.key === 'ArrowRight' ? readable[position < 0 ? 0 : Math.min(last, position + 1)]
+      : e.key === 'ArrowLeft' ? readable[position < 0 ? last : Math.max(0, position - 1)]
+      : e.key === 'Home' ? readable[0]
+      : e.key === 'End' ? readable[last]
       : e.key === 'Escape' ? null
       : undefined;
     if (next === undefined) return;
@@ -112,29 +120,36 @@ export function LineChart({ times, series, width = 900, height = 260 }: Props) {
   return (
     <div
       role="group"
-      aria-label="Performance chart. Use the left and right arrow keys to read each sample."
+      aria-label={`${label}. Use the left and right arrow keys to read each sample.`}
       tabIndex={0}
       onKeyDown={onKeyDown}
       onBlur={() => setHover(null)}
       className="relative rounded-md focus-visible:outline-offset-4"
     >
       <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} onPointerMove={onMove} onPointerLeave={() => setHover(null)} aria-hidden="true" className="block h-auto w-full touch-pan-y">
+        <defs>{paths.map((p, i) => <linearGradient key={p.key} id={`${gradientId}-${i}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={p.color} stopOpacity="0.22" /><stop offset="100%" stopColor={p.color} stopOpacity="0.015" /></linearGradient>)}</defs>
         {[0, 25, 50, 75, 100].map((v) => (
           <g key={v}>
-            <line x1={PAD.left} x2={width - PAD.right} y1={y(v)} y2={y(v)} stroke="var(--color-line)" />
-            <text x={PAD.left - 8} y={y(v) + 4} textAnchor="end" className="fill-muted text-[11px] tabular-nums">
+            <line x1={PAD.left} x2={width - PAD.right} y1={y(v)} y2={y(v)} stroke="var(--color-line)" strokeDasharray={v === 0 ? undefined : '3 5'} />
+            <text x={PAD.left - 8} y={y(v) + 4} textAnchor="end" className="fill-muted text-[13px] tabular-nums">
               {v}%
             </text>
           </g>
         ))}
         {xTicks.map((tick, i) => (
-          <text key={tick.t} x={x(tick.t)} y={height - 6} textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'} className="fill-muted text-[11px] tabular-nums">
+          <text key={tick.t} x={x(tick.t)} y={height - 6} textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'} className="fill-muted text-[13px] tabular-nums">
             {tick.label}
           </text>
         ))}
-        {paths.map((p) => (
-          <path key={p.key} d={p.d} fill="none" stroke={p.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-        ))}
+        {paths.map((p, index) => p.segments.map((segment, segmentIndex) => {
+          const line = segment.map((point, i) => `${i ? 'L' : 'M'}${x(point.t).toFixed(1)},${y(point.value).toFixed(1)}`).join(' ');
+          const first = segment[0]!; const last = segment[segment.length - 1]!;
+          return <g key={`${p.key}-${segmentIndex}`}>
+            {paths.length === 1 && segment.length > 1 && <path d={`${line} L${x(last.t).toFixed(1)},${y(0)} L${x(first.t).toFixed(1)},${y(0)} Z`} fill={`url(#${gradientId}-${index})`} />}
+            {segment.length > 1 && <path d={line} fill="none" stroke={p.color} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />}
+            {(segment.length === 1 || times.length <= 24) && segment.map((point) => <circle key={point.index} cx={x(point.t)} cy={y(point.value)} r={3} fill="var(--color-surface)" stroke={p.color} strokeWidth={2} />)}
+          </g>;
+        }))}
         {hoverTime !== undefined && hover !== null && (
           <g>
             <line x1={x(hoverTime)} x2={x(hoverTime)} y1={PAD.top} y2={PAD.top + innerH} stroke="var(--color-line-strong)" strokeDasharray="3 3" />

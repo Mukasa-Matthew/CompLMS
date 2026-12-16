@@ -7,12 +7,12 @@ export function Panel({ title, description, actions, className, children }: { ti
   return (
     <section aria-labelledby={title ? id : undefined} className={cn('min-w-0 rounded-lg border border-line bg-surface', className)}>
       {title && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="min-w-0">
-            <h2 id={id} className="text-[0.9375rem] font-semibold text-ink">
+            <h2 id={id} className="text-base leading-snug font-semibold tracking-[-0.01em] text-ink">
               {title}
             </h2>
-            {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+            {description && <p className="mt-1 max-w-[75ch] text-xs leading-relaxed text-muted">{description}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>

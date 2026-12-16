@@ -34,17 +34,17 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(22rem,40%)_1fr]">
-      <div className="flex flex-col justify-between gap-10 bg-navy px-8 py-10 sm:px-12 lg:py-14">
+      <header className="flex flex-col justify-between gap-10 bg-navy px-8 py-10 sm:px-12 lg:py-14">
         <Brand size="login" />
         <p className="max-w-[36ch] text-sm text-navy-ink">Status, hardware and software inventory for every computer in the university's labs.</p>
-      </div>
+      </header>
       <main className="grid place-items-center px-6 py-12">
         <form onSubmit={submit} className="grid w-full max-w-sm gap-5" aria-labelledby="sign-in-title">
           <div>
             <h1 id="sign-in-title" className="text-2xl font-semibold tracking-[-0.01em]">
               Sign in
             </h1>
-            <p className="mt-1 text-sm text-muted">Use your LabMonitor administrator account.</p>
+            <p className="mt-1 text-sm text-ink">Use your LabMonitor administrator account.</p>
           </div>
           {error && <Alert tone="danger">{error}</Alert>}
           <Field label="Username">{(p) => <Input {...p} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus required />}</Field>

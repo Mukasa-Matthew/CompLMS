@@ -8,12 +8,13 @@ export interface DeviceQuery {
   search: string;
   status: string;
   location: string;
+  os: string;
   sort: SortKey;
   dir: Direction;
   page: number;
 }
 
-const defaults: DeviceQuery = { search: '', status: '', location: '', sort: 'status', dir: 'asc', page: 1 };
+const defaults: DeviceQuery = { search: '', status: '', location: '', os: '', sort: 'status', dir: 'asc', page: 1 };
 
 /** Reads the computer list's state from the hash query ("#/devices?status=offline&page=2"). */
 export function parseQuery(query: string): DeviceQuery {
@@ -25,6 +26,7 @@ export function parseQuery(query: string): DeviceQuery {
     search: q.get('search') ?? '',
     status: q.get('status') ?? '',
     location: q.get('location') ?? '',
+    os: q.get('os') ?? '',
     sort: (sortKeys as readonly string[]).includes(sort ?? '') ? (sort as SortKey) : defaults.sort,
     dir: dir === 'desc' || dir === 'asc' ? dir : defaults.dir,
     page: Number.isInteger(page) && page > 0 ? page : 1,
@@ -41,6 +43,7 @@ export function toHash(query: DeviceQuery): string {
   if (query.search) q.set('search', query.search);
   if (query.status) q.set('status', query.status);
   if (query.location) q.set('location', query.location);
+  if (query.os) q.set('os', query.os);
   if (query.sort !== defaults.sort) q.set('sort', query.sort);
   if (query.dir !== defaults.dir) q.set('dir', query.dir);
   if (query.page !== 1) q.set('page', String(query.page));
@@ -54,6 +57,7 @@ export function apiPath(query: DeviceQuery): string {
   if (query.search) q.set('search', query.search);
   if (query.status) q.set('status', query.status);
   if (query.location) q.set('location', query.location);
+  if (query.os) q.set('os', query.os);
   q.set('sort', query.sort);
   q.set('dir', query.dir);
   q.set('limit', String(PAGE_SIZE));

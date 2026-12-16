@@ -14,7 +14,7 @@ const row = (hostname: string, extra: Partial<DeviceRow> = {}): DeviceRow => ({
 
 function mockApi(total = 2) {
   return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
-    if (path === 'overview') return { locations: [{ location: 'Lab 1', total: 2, online: 2 }] };
+    if (path === 'overview') return { total: 2, online: 2, degraded: 0, offline: 0, blocked: 0, locations: [{ location: 'Lab 1', total: 2, online: 2 }] };
     return { rows: [row('PC-01'), row('PC-02', { reEnrollmentRequestedAt: new Date().toISOString() })], total };
   });
 }

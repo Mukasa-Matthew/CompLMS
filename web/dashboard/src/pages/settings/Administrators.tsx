@@ -18,7 +18,7 @@ export function Administrators({ username }: { username: string }) {
   return (
     <Panel
       title="Administrators"
-      description="Everyone here can see and change everything in LabMonitor."
+      description="Dashboard administrators can manage monitoring settings. Management permissions are assigned separately."
       actions={
         <Button variant="primary" onClick={() => setAdding(true)}>
           <UserPlus aria-hidden="true" />

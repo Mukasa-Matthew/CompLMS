@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Search } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleOff, Columns3, Monitor, Search, Shield, Wifi } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DevicePage, DeviceRow, Overview } from '../api';
@@ -9,12 +9,15 @@ import { link, navigate } from '../router';
 import { Badge, HealthBadge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Input, Select } from '../ui/Field';
+import { LabOperationsMenu } from '../features/OperationDialog';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel, TableScroll } from '../ui/Panel';
 import { RefreshMeta } from '../ui/RefreshMeta';
 import { EmptyState, ErrorState, Loading } from '../ui/States';
 import { StatusBadge } from '../ui/Status';
 import { Usage } from '../ui/Usage';
+import { StatCard } from '../ui/StatCard';
+import { OperatingSystemIcon } from '../ui/InventoryIcons';
 
 type ColumnKey = 'status' | 'model' | 'windows' | 'ip' | 'cpu' | 'memory' | 'disk' | 'health' | 'lastSeen';
 
@@ -28,7 +31,7 @@ interface Column {
 const columns: Column[] = [
   { key: 'status', label: 'Status', sort: 'status', cell: (d) => <StatusBadge status={d.status} /> },
   { key: 'model', label: 'Model', cell: (d) => <TwoLine top={d.model} bottom={d.manufacturer} /> },
-  { key: 'windows', label: 'Windows', cell: (d) => <TwoLine top={d.osName?.replace(/^Microsoft /, '')} bottom={d.osVersion} /> },
+  { key: 'windows', label: 'Windows', cell: (d) => <span className="flex items-center gap-2"><OperatingSystemIcon name={d.osName} version={d.osVersion} /><TwoLine top={d.osName?.replace(/^Microsoft /, '')} bottom={d.osVersion} /></span> },
   { key: 'ip', label: 'IP address', cell: (d) => <span className="font-mono text-xs whitespace-nowrap">{d.ipAddress ?? '—'}</span> },
   { key: 'cpu', label: 'CPU', sort: 'cpu', cell: (d) => (d.status === 'offline' ? <span className="text-muted">—</span> : <Usage value={d.cpuPercent} label="CPU" />) },
   { key: 'memory', label: 'Memory', sort: 'memory', cell: (d) => (d.status === 'offline' ? <span className="text-muted">—</span> : <Usage value={d.memoryPercent} label="Memory" />) },
@@ -105,9 +108,10 @@ export function Devices() {
 
   const list = useApi<DevicePage>(apiPath(query), 30);
   const overview = useApi<Overview>('overview');
+  const operatingSystems = useApi<string[]>('devices/operating-systems');
   const labs = overview.data?.locations.map((l) => l.location).filter(Boolean) ?? [];
   const visible = columns.filter((c) => !hidden.includes(c.key));
-  const filtered = !!(query.search || query.status || query.location);
+  const filtered = !!(query.search || query.status || query.location || query.os);
   const total = list.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const first = total === 0 ? 0 : (query.page - 1) * PAGE_SIZE + 1;
@@ -121,13 +125,20 @@ export function Devices() {
       <PageHeader
         title={title}
         description={list.data ? `${total.toLocaleString()} computer${total === 1 ? '' : 's'}${filtered ? ' match these filters' : ''}.` : 'Every computer running the LabMonitor agent.'}
-        actions={<RefreshMeta updatedAt={list.updatedAt} onRefresh={list.reload} />}
+        actions={<>{query.location && query.location !== '-' && <LabOperationsMenu lab={query.location} />}<RefreshMeta updatedAt={list.updatedAt} onRefresh={list.reload} /></>}
       />
+      {overview.data && <section aria-label="Computer status summary" className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-3 2xl:grid-cols-5">{([
+        { label: 'Total computers', value: overview.data.total, icon: <Monitor />, status: '', tone: 'blue' },
+        { label: 'Online', value: overview.data.online, icon: <Wifi />, status: 'online', tone: 'green' },
+        { label: 'Needs attention', value: overview.data.degraded, icon: <AlertTriangle />, status: 'degraded', tone: 'amber' },
+        { label: 'Offline', value: overview.data.offline, icon: <CircleOff />, status: 'offline', tone: 'red' },
+        { label: 'Blocked', value: overview.data.blocked, icon: <Shield />, status: 'blocked', tone: 'neutral' },
+      ] as const).map((item) => <StatCard key={item.label} label={item.label} value={item.value.toLocaleString()} icon={item.icon} tone={item.tone} detail={item.status && overview.data!.total ? `${(item.value / overview.data!.total * 100).toFixed(1)}%` : undefined} onClick={() => update({ status: item.status })} />)}</section>}
       <Panel>
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <div className="relative min-w-60 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
-            <Input type="search" aria-label="Search computers" placeholder="Search by name, serial number, model, IP address or lab" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
+            <Input type="search" aria-label="Search computers" placeholder="Search name, IP, lab, model or operating system" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
           </div>
           <Select aria-label="Status" value={query.status} onChange={(e) => update({ status: e.target.value })} className="w-auto">
             <option value="">All statuses</option>
@@ -145,8 +156,9 @@ export function Devices() {
             ))}
             <option value="-">Unassigned</option>
           </Select>
+          <Select aria-label="Operating system" value={query.os} onChange={(e) => update({ os: e.target.value })} className="w-auto max-w-56"><option value="">All operating systems</option>{Array.isArray(operatingSystems.data) && operatingSystems.data.map((name) => <option key={name}>{name}</option>)}</Select>
           {filtered && (
-            <Button variant="ghost" onClick={() => { setSearch(''); update({ search: '', status: '', location: '' }); }}>
+            <Button variant="ghost" onClick={() => { setSearch(''); update({ search: '', status: '', location: '', os: '' }); }}>
               Clear filters
             </Button>
           )}
@@ -186,7 +198,7 @@ export function Devices() {
         {!list.data ? (
           !list.error && <Loading rows={8} />
         ) : list.data.rows.length === 0 ? (
-          <EmptyState title="No computers found" action={filtered && <Button onClick={() => { setSearch(''); update({ search: '', status: '', location: '' }); }}>Clear filters</Button>}>
+          <EmptyState title="No computers found" action={filtered && <Button onClick={() => { setSearch(''); update({ search: '', status: '', location: '', os: '' }); }}>Clear filters</Button>}>
             {filtered ? 'No computer matches these filters.' : 'Computers appear here once the agent is installed. Create an enrollment code in Settings to start.'}
           </EmptyState>
         ) : (

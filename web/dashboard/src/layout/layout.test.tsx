@@ -16,7 +16,8 @@ describe('AppShell', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('Computers');
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Uganda Christian University/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('LabMonitor').length).toBeGreaterThan(0);
+    expect(screen.getByRole('img', { name: 'Uganda Christian University crest' })).toBeInTheDocument();
     expect(document.title).toBe('Computers – LabMonitor');
     expect(await axeViolations(container)).toEqual([]);
   });

@@ -18,6 +18,8 @@ describe('auditLabel', () => {
   it('words known actions plainly', () => {
     expect(auditLabel('admin.password-changed')).toBe('Changed password');
     expect(auditLabel('device.re-enrollment-approved')).toBe('Approved a new key');
+    expect(auditLabel('management.task.completed')).toBe('Computer reported a task result');
+    expect(auditLabel('catalog.artifact.uploaded')).toBe('Uploaded an installer');
   });
   it('shows unknown actions as they are', () => expect(auditLabel('device.something-new')).toBe('device.something-new'));
 });

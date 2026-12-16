@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api';
 import { AppShell, navItems } from './layout/AppShell';
-import { Changes } from './pages/Changes';
-import { DeviceDetail } from './pages/DeviceDetail';
 import { Devices } from './pages/Devices';
 import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
-import { Settings } from './pages/Settings';
-import { Software } from './pages/Software';
 import { useRoute } from './router';
 import { Loading } from './ui/States';
 import { Toaster } from './ui/Toaster';
+import { PageErrorBoundary } from './ui/PageErrorBoundary';
+
+// Less-used pages load on first visit, keeping the first download small.
+const DeviceDetail = lazy(() => import('./pages/DeviceDetail').then((m) => ({ default: m.DeviceDetail })));
+const Changes = lazy(() => import('./pages/Changes').then((m) => ({ default: m.Changes })));
+const Software = lazy(() => import('./pages/Software').then((m) => ({ default: m.Software })));
+const SoftwareCatalog = lazy(() => import('./pages/SoftwareCatalog').then((m) => ({ default: m.SoftwareCatalog })));
+const PackageDetails = lazy(() => import('./pages/PackageDetails').then((m) => ({ default: m.PackageDetails })));
+const Packages = lazy(() => import('./pages/Packages').then((m) => ({ default: m.Packages })));
+const PackagePage = lazy(() => import('./pages/PackagePage').then((m) => ({ default: m.PackagePage })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 type Session = { state: 'checking' } | { state: 'signed-out' } | { state: 'signed-in'; username: string };
 
@@ -54,7 +61,9 @@ export function App() {
       page = <Changes />;
       break;
     case 'software':
-      page = <Software />;
+      page = id === 'catalog' ? (tab ? <PackageDetails key={tab} id={tab} /> : <SoftwareCatalog />)
+        : id === 'packages' ? (tab ? <PackagePage key={tab} id={tab} /> : <Packages />)
+        : <Software />;
       break;
     case 'settings':
       page = <Settings username={session.username} tab={id} />;
@@ -67,7 +76,9 @@ export function App() {
   return (
     <>
       <AppShell section={section} title={title} username={session.username} onLogout={logout}>
-        {page}
+        <PageErrorBoundary key={route.join('/')}>
+          <Suspense fallback={<Loading rows={6} />}>{page}</Suspense>
+        </PageErrorBoundary>
       </AppShell>
       <Toaster />
     </>

@@ -30,4 +30,32 @@ describe('LineChart', () => {
     fireEvent.keyDown(chart, { key: 'Home' });
     expect(screen.getByRole('status')).toHaveTextContent('CPU: 10.0%');
   });
+
+  it('does not draw a line across a missing interval and shows isolated observations', () => {
+    const { container } = render(<LineChart times={[t0, t0 + 60_000, t0 + 3_600_000]} series={[{ key: 'cpu', label: 'CPU', color: '#2563eb', values: [10, 20, 80] }]} maxGapMs={5 * 60_000} />);
+    const lines = container.querySelectorAll('path[stroke="#2563eb"]');
+    expect(lines).toHaveLength(1);
+    expect(container.querySelectorAll('circle[stroke="#2563eb"]').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('detects a long outage from two differently spaced intervals', () => {
+    const { container } = render(<LineChart times={[t0, t0 + 60_000, t0 + 3_600_000]} series={[{ key: 'cpu', label: 'CPU', color: '#2563eb', values: [10, 20, 80] }]} />);
+    expect(container.querySelectorAll('path[stroke="#2563eb"]')).toHaveLength(1);
+    expect(container.querySelectorAll('circle[stroke="#2563eb"]').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('does not treat null observations as zero', () => {
+    const { container } = render(<LineChart times={[t0, t0 + 60_000, t0 + 120_000]} series={[{ key: 'cpu', label: 'CPU', color: '#2563eb', values: [10, null, 80] }]} />);
+    expect(container.querySelectorAll('path[stroke="#2563eb"]')).toHaveLength(0);
+    expect(container.querySelectorAll('circle[stroke="#2563eb"]')).toHaveLength(2);
+  });
+
+  it('skips missing range boundaries when navigating with the keyboard', () => {
+    render(<LineChart times={[t0, t0 + 60_000, t0 + 120_000, t0 + 180_000]} series={[{ key: 'cpu', label: 'CPU', color: '#2563eb', values: [null, 10, 80, null] }]} />);
+    const chart = screen.getByRole('group', { name: /Performance chart/ });
+    fireEvent.keyDown(chart, { key: 'End' });
+    expect(screen.getByRole('status')).toHaveTextContent('CPU: 80.0%');
+    fireEvent.keyDown(chart, { key: 'Home' });
+    expect(screen.getByRole('status')).toHaveTextContent('CPU: 10.0%');
+  });
 });

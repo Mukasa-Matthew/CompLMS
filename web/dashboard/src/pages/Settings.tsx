@@ -6,10 +6,12 @@ import { AuditLog } from './settings/AuditLog';
 import { ChangePassword } from './settings/ChangePassword';
 import { EnrollmentCodes } from './settings/EnrollmentCodes';
 import { ScanSettings } from './settings/ScanSettings';
+import { ManagementAccess } from './settings/ManagementAccess';
 
 const sections = [
   ['enrollment', 'Enrollment codes'],
   ['administrators', 'Administrators'],
+  ['management', 'Management access'],
   ['account', 'Your account'],
   ['scans', 'Software scans'],
   ['audit', 'Audit log'],
@@ -39,6 +41,7 @@ export function Settings({ username, tab }: { username: string; tab?: string }) 
         <div className="min-w-0">
           {selected === 'enrollment' && <EnrollmentCodes />}
           {selected === 'administrators' && <Administrators username={username} />}
+          {selected === 'management' && <ManagementAccess />}
           {selected === 'account' && <ChangePassword username={username} />}
           {selected === 'scans' && <ScanSettings />}
           {selected === 'audit' && <AuditLog />}

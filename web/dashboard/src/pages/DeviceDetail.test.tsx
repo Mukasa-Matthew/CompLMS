@@ -18,9 +18,17 @@ function detail(device: Partial<Detail['device']> = {}): Detail {
   };
 }
 
+function mockDetail(device: Partial<Detail['device']> = {}) {
+  return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+    if (path.includes('/telemetry')) return { hours: 24, points: [] };
+    if (path.includes('/changes')) return [];
+    return detail(device);
+  });
+}
+
 describe('Computer detail', () => {
   it('approves a pending re-enrollment only after confirming, showing where it came from', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(detail({ reEnrollmentRequestedAt: new Date().toISOString(), reEnrollmentRequestedFromIp: '10.9.9.9' }));
+    mockDetail({ reEnrollmentRequestedAt: new Date().toISOString(), reEnrollmentRequestedFromIp: '10.9.9.9' });
     const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
     const { container } = render(<DeviceDetail id="d1" tab="summary" />);
 
@@ -36,13 +44,13 @@ describe('Computer detail', () => {
 
   it('warns when the computer is still connecting with its current key', async () => {
     const requested = new Date(Date.now() - 60_000).toISOString();
-    vi.spyOn(api, 'get').mockResolvedValue(detail({ reEnrollmentRequestedAt: requested, lastHeartbeatAt: new Date().toISOString() }));
+    mockDetail({ reEnrollmentRequestedAt: requested, lastHeartbeatAt: new Date().toISOString() });
     render(<DeviceDetail id="d1" tab="summary" />);
     expect(await screen.findByText(/still connecting with its current key/)).toBeInTheDocument();
   });
 
   it('deletes only after confirming', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(detail());
+    mockDetail();
     const del = vi.spyOn(api, 'del').mockResolvedValue(undefined);
     render(<DeviceDetail id="d1" tab="summary" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
@@ -53,7 +61,7 @@ describe('Computer detail', () => {
   });
 
   it('blocks a computer after confirming', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(detail());
+    mockDetail();
     const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
     render(<DeviceDetail id="d1" tab="summary" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Block' }));
@@ -66,5 +74,18 @@ describe('Computer detail', () => {
     render(<DeviceDetail id="d1" tab="software" />);
     expect(await screen.findByRole('link', { name: 'Software' })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('No applications reported')).toBeInTheDocument();
+  });
+
+  it('filters installed software by version and publisher', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => path === 'devices/d1' ? detail() : { collectedAt: new Date().toISOString(), applications: [{ name: 'Editor', version: '5.1', publisher: 'Acme', scope: 'Machine' }, { name: 'Viewer', version: '2.0', publisher: 'Other', scope: 'User' }] });
+    render(<DeviceDetail id="d1" tab="software" />);
+    await screen.findByText('Editor');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Filter applications' }), '5.1');
+    expect(screen.getByText('Editor')).toBeInTheDocument();
+    expect(screen.queryByText('Viewer')).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter applications' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Publisher' }), 'Other');
+    expect(screen.getByText('Viewer')).toBeInTheDocument();
+    expect(screen.queryByText('Editor')).not.toBeInTheDocument();
   });
 });

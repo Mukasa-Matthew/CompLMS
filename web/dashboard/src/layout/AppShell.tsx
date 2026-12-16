@@ -1,21 +1,23 @@
-import { ChevronsUpDown, History, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Package, Settings as SettingsIcon, X } from 'lucide-react';
+import { AppWindow, ChevronsUpDown, History, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Settings, X } from 'lucide-react';
 import { Dialog as RadixDialog, DropdownMenu } from 'radix-ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { link } from '../router';
 import { Brand } from './Brand';
+import { GlobalSearch } from './GlobalSearch';
+import { NotificationCentre } from './NotificationCentre';
 
 export const navItems = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'devices', label: 'Computers', icon: Monitor },
   { key: 'changes', label: 'Changes', icon: History },
-  { key: 'software', label: 'Software', icon: Package },
-  { key: 'settings', label: 'Settings', icon: SettingsIcon },
+  { key: 'software', label: 'Software', icon: AppWindow },
+  { key: 'settings', label: 'Settings', icon: Settings },
 ] as const;
 
 function Nav({ section, onNavigate }: { section: string; onNavigate?: () => void }) {
   return (
-    <nav aria-label="Main" className="grid gap-0.5 px-3">
+    <nav aria-label="Main" className="grid gap-1.5 px-4">
       {navItems.map(({ key, label, icon: Icon }) => {
         const active = section === key;
         return (
@@ -25,11 +27,11 @@ function Nav({ section, onNavigate }: { section: string; onNavigate?: () => void
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'relative flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium text-navy-ink no-underline transition-colors hover:bg-navy-raised hover:text-white focus-visible:outline-white',
-              active && 'bg-navy-raised text-white before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
+              'relative flex h-11 items-center gap-3 rounded-md px-3.5 text-sm font-medium no-underline transition-colors focus-visible:outline-white',
+              active ? 'bg-white font-semibold text-sidebar-active shadow-sm before:absolute before:inset-y-2.5 before:left-0 before:w-1 before:rounded-full before:bg-sidebar-avatar' : 'text-sidebar-muted hover:bg-white/10 hover:text-white',
             )}
           >
-            <Icon className="size-[18px]" aria-hidden="true" />
+            <Icon className="size-5 shrink-0" aria-hidden="true" />
             {label}
           </a>
         );
@@ -38,23 +40,24 @@ function Nav({ section, onNavigate }: { section: string; onNavigate?: () => void
   );
 }
 
-function UserMenu({ username, onLogout }: { username: string; onLogout: () => void }) {
+function UserMenu({ username, onLogout, header = false }: { username: string; onLogout: () => void; header?: boolean }) {
   const item = 'flex h-9 cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-sm text-ink outline-none data-[highlighted]:bg-subtle';
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-white hover:bg-navy-raised focus-visible:outline-white">
-        <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-navy-line text-xs font-semibold uppercase">
+      <DropdownMenu.Trigger aria-label={header ? `Account menu for ${username}` : undefined} className={header ? 'grid size-10 place-items-center rounded-full bg-sidebar-avatar text-sm text-white hover:bg-sidebar-active' : 'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-white hover:bg-white/10 focus-visible:outline-white'}>
+        <span aria-hidden="true" className={header ? 'font-semibold uppercase' : 'grid size-9 shrink-0 place-items-center rounded-full bg-sidebar-avatar text-xs font-semibold uppercase'}>
           {username.slice(0, 1)}
         </span>
-        <span className="min-w-0 flex-1">
+        {!header && <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{username}</span>
-          <span className="block text-xs text-navy-ink">Administrator</span>
-        </span>
-        <ChevronsUpDown className="size-4 text-navy-ink" aria-hidden="true" />
+          <span className="block text-xs text-sidebar-muted">Administrator</span>
+        </span>}
+        {!header && <ChevronsUpDown className="size-4 text-sidebar-muted" aria-hidden="true" />}
         <span className="sr-only">Account menu</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="start" sideOffset={6} className="z-50 min-w-52 rounded-md border border-line bg-surface p-1 shadow-[0_8px_24px_-8px_rgb(16_36_61/0.3)]">
+        <DropdownMenu.Content side={header ? 'bottom' : 'top'} align={header ? 'end' : 'start'} sideOffset={6} className="z-50 min-w-52 rounded-md border border-line bg-surface p-1 shadow-[0_8px_24px_-8px_rgb(16_36_61/0.3)]">
+          {header && <div className="border-b border-line px-2.5 py-2"><p className="text-sm font-semibold text-ink">{username}</p><p className="text-xs text-muted">Administrator</p></div>}
           <DropdownMenu.Item className={item} onSelect={() => (window.location.hash = link('settings', 'account'))}>
             <KeyRound className="size-4 text-muted" aria-hidden="true" />
             Change password
@@ -72,10 +75,12 @@ function UserMenu({ username, onLogout }: { username: string; onLogout: () => vo
 
 function SidebarContent({ section, username, onLogout, onNavigate }: { section: string; username: string; onLogout: () => void; onNavigate?: () => void }) {
   return (
-    <div className="flex h-full flex-col gap-6 bg-navy py-5">
-      <Brand className="px-6" />
+    <div className="sidebar-surface flex h-full flex-col py-6">
+      <Brand className="px-7" />
+      <div aria-hidden="true" className="mx-7 mt-6 flex h-1 overflow-hidden rounded-full"><span className="w-2/5 bg-white/30" /><span className="w-1/5 bg-brand-red" /><span className="w-1/5 bg-brand-yellow" /><span className="w-1/5 bg-brand-green" /></div>
+      <p className="px-7 pt-8 pb-3 text-[0.65rem] font-semibold tracking-[0.14em] text-sidebar-muted">WORKSPACE</p>
       <Nav section={section} onNavigate={onNavigate} />
-      <div className="mt-auto border-t border-navy-line px-3 pt-3">
+      <div className="mt-auto border-t border-white/15 px-4 pt-4">
         <UserMenu username={username} onLogout={onLogout} />
       </div>
     </div>
@@ -90,7 +95,7 @@ export function AppShell({ section, title, username, onLogout, children }: { sec
   }, [title]);
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
+    <div className="min-h-dvh lg:grid lg:h-dvh lg:grid-cols-[16rem_1fr] lg:overflow-hidden">
       <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only z-50 rounded-md bg-surface px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
         Skip to main content
       </a>
@@ -100,9 +105,9 @@ export function AppShell({ section, title, username, onLogout, children }: { sec
       </aside>
 
       {/* Small screens: a top bar with a menu button that opens the same navigation as a sheet. */}
-      <div className="sticky top-0 z-30 flex h-14 items-center gap-3 bg-navy px-4 lg:hidden">
+      <div className="sticky top-0 z-30 flex h-14 items-center gap-3 bg-sidebar-start px-4 lg:hidden">
         <RadixDialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-          <RadixDialog.Trigger className="grid size-9 place-items-center rounded-md text-white hover:bg-navy-raised focus-visible:outline-white" aria-label="Open menu">
+          <RadixDialog.Trigger className="grid size-9 place-items-center rounded-md text-white hover:bg-white/10 focus-visible:outline-white" aria-label="Open menu">
             <Menu className="size-5" aria-hidden="true" />
           </RadixDialog.Trigger>
           <RadixDialog.Portal>
@@ -111,7 +116,7 @@ export function AppShell({ section, title, username, onLogout, children }: { sec
               <RadixDialog.Title className="sr-only">Menu</RadixDialog.Title>
               <RadixDialog.Description className="sr-only">Main navigation</RadixDialog.Description>
               <SidebarContent section={section} username={username} onLogout={onLogout} onNavigate={() => setMenuOpen(false)} />
-              <RadixDialog.Close className="absolute top-4 right-3 grid size-9 place-items-center rounded-md text-white hover:bg-navy-raised focus-visible:outline-white" aria-label="Close menu">
+              <RadixDialog.Close className="absolute top-4 right-3 grid size-9 place-items-center rounded-md text-white hover:bg-white/10 focus-visible:outline-white" aria-label="Close menu">
                 <X className="size-5" aria-hidden="true" />
               </RadixDialog.Close>
             </RadixDialog.Content>
@@ -120,9 +125,10 @@ export function AppShell({ section, title, username, onLogout, children }: { sec
         <span className="font-semibold text-white">LabMonitor</span>
       </div>
 
-      <main id="main" tabIndex={-1} className="min-w-0 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">
-        <div className="mx-auto max-w-[96rem]">{children}</div>
-      </main>
+      <div className="min-w-0 lg:overflow-y-auto"><header className="sticky top-14 z-20 flex h-16 items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:top-0"><div className="flex min-w-0 items-center gap-3"><span className="hidden size-10 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary sm:grid"><Monitor className="size-5" aria-hidden="true" /></span><div className="min-w-0"><p className="truncate text-xs font-medium text-muted">ICT Infrastructure Management</p><p className="truncate text-sm font-semibold text-ink">{title}</p></div></div><div className="flex shrink-0 items-center gap-2 sm:gap-3"><GlobalSearch /><NotificationCentre username={username} /><UserMenu username={username} onLogout={onLogout} header /></div></header>
+      <main id="main" tabIndex={-1} className="min-w-0 p-5 outline-none sm:p-6">
+        <div className="w-full">{children}</div>
+      </main></div>
     </div>
   );
 }
