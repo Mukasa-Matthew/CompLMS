@@ -1,5 +1,13 @@
 namespace LabMonitor.Server.Data;
 
+/// <summary>Observed fleet status at a five-minute boundary; missing rows mean no observation.</summary>
+public sealed class FleetAvailabilitySnapshot
+{
+    public DateTimeOffset Timestamp { get; set; }
+    public int Total { get; set; }
+    public int Online { get; set; }
+}
+
 /// <summary>An enrolled lab computer. Identified by its server-issued <see cref="Id"/>, never by hardware.</summary>
 public sealed class Device
 {
@@ -33,6 +41,14 @@ public sealed class Device
 
     /// <summary>Until when an approved re-enrollment may receive a new credential.</summary>
     public DateTimeOffset? ReEnrollmentApprovedUntil { get; set; }
+
+    /// <summary>Last management poll; null for agents without management support.</summary>
+    public DateTimeOffset? ManagementPolledAt { get; set; }
+
+    public int? ManagementProtocol { get; set; }
+
+    /// <summary>Comma-separated task types the agent's local policy allows.</summary>
+    public string? ManagementCapabilities { get; set; }
 
     public DateTimeOffset EnrolledAt { get; set; }
 

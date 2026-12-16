@@ -5,6 +5,7 @@ using System.Security.Authentication;
 using System.Text.Json;
 using LabMonitor.Core.Communication;
 using LabMonitor.Core.Configuration;
+using LabMonitor.Core.Management;
 using LabMonitor.Core.Contracts;
 using LabMonitor.Core.Normalization;
 using LabMonitor.Core.Security;
@@ -25,7 +26,7 @@ public sealed class HttpAgentApiClient(
     IDeviceCredentialProvider credentials,
     AgentRuntimeInfo runtime,
     TimeProvider timeProvider,
-    ILogger<HttpAgentApiClient> logger, SoftwareScanPolicy? scanPolicy = null) : IAgentApiClient, IEnrollmentClient
+    ILogger<HttpAgentApiClient> logger, SoftwareScanPolicy? scanPolicy = null) : IAgentApiClient, IEnrollmentClient, IManagementApiClient, IArtifactDownloader
 {
     public const string HttpClientName = "LabMonitorApi";
     public const int MaxResponseBytes = 64 * 1024;
@@ -41,6 +42,55 @@ public sealed class HttpAgentApiClient(
 
     public Task<ApiResult> SendTelemetryAsync(TelemetryReport report, CancellationToken cancellationToken) =>
         PostAsync(ApiRoutes.Telemetry, report, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
+
+    public async Task<PollResult> PollAsync(ManagementPollRequest request, CancellationToken cancellationToken)
+    {
+        ManagementPollResponse? response = null;
+        var result = await PostAsync(ManagementRoutes.Poll, request, authenticate: true, async (http, status, ct) =>
+        {
+            var body = await ReadJsonBodyAsync(http, ct).ConfigureAwait(false);
+            if (body is null) return ApiResult.Success(status);
+            try
+            {
+                response = JsonSerializer.Deserialize<ManagementPollResponse>(body, AgentJson.Options);
+                return ApiResult.Success(status);
+            }
+            catch (JsonException)
+            {
+                return ApiResult.Transient("Server returned a malformed management response", status);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        return new PollResult(result, result.IsSuccess ? response : null);
+    }
+
+    public Task<ApiResult> AcknowledgeAsync(Guid taskId, TaskLeaseRequest request, CancellationToken cancellationToken) =>
+        PostAsync(ManagementRoutes.Acknowledge(taskId), request, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
+
+    public Task<ApiResult> ReportProgressAsync(Guid taskId, TaskProgressRequest request, CancellationToken cancellationToken) =>
+        PostAsync(ManagementRoutes.Progress(taskId), request, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
+
+    public Task<ApiResult> ReportResultAsync(Guid taskId, TaskResultRequest request, CancellationToken cancellationToken) =>
+        PostAsync(ManagementRoutes.Result(taskId), request, authenticate: true, ReadAcknowledgementResultAsync, cancellationToken);
+
+    /// <summary>Streams the installer for a leased task into <paramref name="destination"/>, refusing more than <paramref name="maxBytes"/>.</summary>
+    public Task<ApiResult> DownloadAsync(Guid taskId, Guid leaseId, Stream destination, long maxBytes, CancellationToken cancellationToken) =>
+        PostAsync(ManagementRoutes.Artifact(taskId), new TaskLeaseRequest(leaseId), authenticate: true, async (http, status, ct) =>
+        {
+            if (status != (int)HttpStatusCode.OK) return ApiResult.Rejected("Unexpected installer download response.", status);
+            if (http.Content.Headers.ContentLength is { } length && length > maxBytes) return ApiResult.Rejected("The installer is larger than approved.", status);
+            await using var body = await http.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > maxBytes) return ApiResult.Rejected("The installer is larger than approved.", status);
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+            await destination.FlushAsync(ct).ConfigureAwait(false);
+            return ApiResult.Success(status);
+        }, cancellationToken);
 
     public async Task<EnrollmentResult> EnrollAsync(EnrollmentRequest request, CancellationToken cancellationToken)
     {
@@ -113,7 +163,10 @@ public sealed class HttpAgentApiClient(
                 .ConfigureAwait(false);
 
             var status = (int)response.StatusCode;
-            var outcome = ApiResultClassifier.Classify(response.StatusCode);
+            // Preserve the monitoring protocol's historical duplicate-report semantics only
+            // on monitoring routes. A management conflict means the server refused the lease.
+            var monitoringRoute = route is ApiRoutes.Heartbeat or ApiRoutes.Inventory or ApiRoutes.Telemetry;
+            var outcome = ApiResultClassifier.Classify(response.StatusCode, duplicateReportIsSuccess: monitoringRoute);
             switch (outcome)
             {
                 case ApiOutcome.Success:

@@ -15,6 +15,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace LabMonitor.Server.Tests.TestSupport;
@@ -148,6 +149,22 @@ public sealed class LabMonitorTestServer : IAsyncDisposable
             await db.GetService<IMigrator>().MigrateAsync(migration, Ct);
             return true;
         });
+
+    /// <summary>Only for this fixture's disposable PostgreSQL container.</summary>
+    public async Task BackupAsync(string path)
+    {
+        var connection = new NpgsqlConnectionStringBuilder(_database.GetConnectionString());
+        var result = await _database.ExecAsync(["env", $"PGPASSWORD={connection.Password}", "pg_dump", "-h", "127.0.0.1", "-U", connection.Username!, "-d", connection.Database!, "--format=custom", "--file", path], Ct);
+        Assert.True(result.ExitCode == 0, "Disposable database backup failed: " + result.Stderr);
+    }
+
+    /// <summary>Restores only this fixture's disposable database, never an external server.</summary>
+    public async Task RestoreAsync(string path)
+    {
+        var connection = new NpgsqlConnectionStringBuilder(_database.GetConnectionString());
+        var result = await _database.ExecAsync(["env", $"PGPASSWORD={connection.Password}", "pg_restore", "-h", "127.0.0.1", "-U", connection.Username!, "-d", connection.Database!, "--clean", "--if-exists", "--no-owner", "--no-privileges", "--single-transaction", path], Ct);
+        Assert.True(result.ExitCode == 0, "Disposable database restore failed: " + result.Stderr);
+    }
 
     public async ValueTask DisposeAsync()
     {

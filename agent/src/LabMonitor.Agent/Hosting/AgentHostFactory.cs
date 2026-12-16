@@ -62,6 +62,9 @@ internal static class AgentHostFactory
             .PostConfigure(o => o.Environment = environmentName)
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<AgentOptions>, AgentOptionsValidator>();
+        // Remote management stays off unless the protected machine configuration enables it.
+        builder.Services.AddOptions<LabMonitor.Core.Management.ManagementOptions>()
+            .Bind(builder.Configuration.GetSection(LabMonitor.Core.Management.ManagementOptions.SectionName));
 
         builder.Services.AddSingleton(paths);
         builder.Services.AddSingleton(new AgentHostContext(paths, writable, hardening));
@@ -99,6 +102,10 @@ internal static class AgentHostFactory
             builder.Services.AddHostedService<HardwareInventoryWorker>();
             builder.Services.AddHostedService<SoftwareInventoryWorker>();
             builder.Services.AddHostedService<DeliveryWorker>();
+            if (!cli.NoSend)
+            {
+                builder.Services.AddHostedService<ManagementWorker>();
+            }
         }
 
         return builder.Build();

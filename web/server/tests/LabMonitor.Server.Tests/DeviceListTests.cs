@@ -36,6 +36,18 @@ public class DeviceListTests
     private static string[] Hostnames(JsonElement rows) => rows.EnumerateArray().Select(r => r.GetProperty("hostname").GetString()!).ToArray();
 
     [Fact]
+    public async Task Operating_systems_can_be_listed_and_filtered()
+    {
+        await using var server = await LabMonitorTestServer.StartAsync();
+        await AddDevicesAsync(server, (d, _) => { d.Hostname = "win-pc"; d.OsName = "Windows 11"; }, (d, _) => { d.Hostname = "other-pc"; d.OsName = "Windows 10"; });
+        var systems = await server.Admin.GetFromJsonAsync<string[]>("/api/ui/devices/operating-systems", Ct);
+        Assert.NotNull(systems);
+        Assert.Equal(["Windows 10", "Windows 11"], systems);
+        var page = await server.Admin.GetFromJsonAsync<JsonElement>("/api/ui/devices?limit=10&os=Windows%2011", Ct);
+        Assert.Equal(["win-pc"], Hostnames(page.GetProperty("rows")));
+    }
+
+    [Fact]
     public async Task Without_limit_the_list_is_a_plain_array_as_before()
     {
         await using var server = await LabMonitorTestServer.StartAsync();

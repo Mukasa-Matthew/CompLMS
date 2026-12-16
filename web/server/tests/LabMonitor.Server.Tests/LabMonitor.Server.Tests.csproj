@@ -12,4 +12,9 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
   <ItemGroup><Using Include="Xunit" /></ItemGroup>
+  <ItemGroup>
+    <!-- The real agent components, so management tests exercise both halves of the protocol. -->
+    <ProjectReference Include="../../../../agent/src/LabMonitor.Core/LabMonitor.Core.csproj" />
+    <ProjectReference Include="../../../../agent/src/LabMonitor.Infrastructure/LabMonitor.Infrastructure.csproj" />
+  </ItemGroup>
 </Project>

@@ -34,7 +34,41 @@ public sealed class InventoryCoordinator(
     ILogger<InventoryCoordinator> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<InventorySection, bool> _submittedThisRun = new();
-    public async Task<InventoryRunResult> RunHardwareAsync(CancellationToken cancellationToken)
+
+    // A requested refresh can overlap a scheduled run. Runs of one section must not interleave:
+    // both would diff against the same delivered baseline and report the same change twice.
+    private readonly SemaphoreSlim _hardwareRun = new(1, 1);
+    private readonly SemaphoreSlim _softwareRun = new(1, 1);
+
+    /// <param name="force">Send even when unchanged (an administrator-requested refresh).</param>
+    public async Task<InventoryRunResult> RunHardwareAsync(CancellationToken cancellationToken, bool force = false)
+    {
+        await _hardwareRun.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RunHardwareCoreAsync(force, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _hardwareRun.Release();
+        }
+    }
+
+    /// <param name="force">Send even when unchanged (an administrator-requested refresh).</param>
+    public async Task<InventoryRunResult> RunSoftwareAsync(CancellationToken cancellationToken, bool force = false)
+    {
+        await _softwareRun.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RunSoftwareCoreAsync(force, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _softwareRun.Release();
+        }
+    }
+
+    private async Task<InventoryRunResult> RunHardwareCoreAsync(bool force, CancellationToken cancellationToken)
     {
         var result = await hardware.CollectAsync(cancellationToken).ConfigureAwait(false);
         var baseline = Current(await baselines.LoadHardwareAsync(cancellationToken).ConfigureAwait(false));
@@ -44,7 +78,7 @@ public sealed class InventoryCoordinator(
         status.RecordHardware(fingerprint, result.Issues.Count);
 
         var changes = InventoryDiffer.Compare(baseline?.Profile, profile);
-        if (!ShouldSend(InventorySection.Hardware, baseline?.Fingerprint, baseline?.DeliveredAtUtc, fingerprint))
+        if (!force && !ShouldSend(InventorySection.Hardware, baseline?.Fingerprint, baseline?.DeliveredAtUtc, fingerprint))
         {
             return new InventoryRunResult(InventoryRunOutcome.Unchanged, fingerprint, changes);
         }
@@ -56,7 +90,7 @@ public sealed class InventoryCoordinator(
         return new InventoryRunResult(InventoryRunOutcome.Submitted, fingerprint, changes);
     }
 
-    public async Task<InventoryRunResult> RunSoftwareAsync(CancellationToken cancellationToken)
+    private async Task<InventoryRunResult> RunSoftwareCoreAsync(bool force, CancellationToken cancellationToken)
     {
         var result = await software.CollectAsync(cancellationToken).ConfigureAwait(false);
         if (result.Inventory is null)
@@ -73,7 +107,7 @@ public sealed class InventoryCoordinator(
         status.RecordSoftware(fingerprint, result.Issues.Count);
 
         var changes = InventoryDiffer.Compare(baseline?.Profile, profile);
-        if (!ShouldSend(InventorySection.Software, baseline?.Fingerprint, baseline?.DeliveredAtUtc, fingerprint))
+        if (!force && !ShouldSend(InventorySection.Software, baseline?.Fingerprint, baseline?.DeliveredAtUtc, fingerprint))
         {
             return new InventoryRunResult(InventoryRunOutcome.Unchanged, fingerprint, changes);
         }

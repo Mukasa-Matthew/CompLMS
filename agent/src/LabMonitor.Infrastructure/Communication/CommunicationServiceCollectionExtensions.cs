@@ -37,6 +37,8 @@ internal static class CommunicationServiceCollectionExtensions
 
         services.AddSingleton<HttpAgentApiClient>();
         services.AddSingleton<IEnrollmentClient>(sp => sp.GetRequiredService<HttpAgentApiClient>());
+        services.AddSingleton<LabMonitor.Core.Management.IManagementApiClient>(sp => sp.GetRequiredService<HttpAgentApiClient>());
+        services.AddSingleton<LabMonitor.Core.Management.IArtifactDownloader>(sp => sp.GetRequiredService<HttpAgentApiClient>());
         services.AddSingleton<IAgentApiClient>(sp => sp.GetRequiredService<AgentRuntimeInfo>().NoSend
             ? ActivatorUtilities.CreateInstance<NoSendApiClient>(sp)
             : ActivatorUtilities.CreateInstance<EnrollingApiClient>(sp, sp.GetRequiredService<HttpAgentApiClient>()));

@@ -27,6 +27,8 @@ public static class InfrastructureServiceCollectionExtensions
             services.AddSingleton<IWmiClient, WmiClient>();
             services.AddSingleton<IRegistryReader, WindowsRegistryReader>();
             services.AddSingleton<ISystemMetrics, WindowsSystemMetrics>();
+            services.AddSingleton<LabMonitor.Core.Management.IPowerControl, LabMonitor.Infrastructure.Windows.Power.WindowsPowerControl>();
+            services.AddSingleton<LabMonitor.Core.Management.IInteractiveSessions, LabMonitor.Infrastructure.Windows.Power.WindowsInteractiveSessions>();
             AddProtectedCredentialStore(services);
         }
         else
@@ -35,6 +37,8 @@ public static class InfrastructureServiceCollectionExtensions
             services.AddSingleton<IWmiClient, UnsupportedWmiClient>();
             services.AddSingleton<IRegistryReader, UnsupportedRegistryReader>();
             services.AddSingleton<ISystemMetrics, UnsupportedSystemMetrics>();
+            services.AddSingleton<LabMonitor.Core.Management.IPowerControl, LabMonitor.Infrastructure.Windows.Power.UnsupportedPowerControl>();
+            services.AddSingleton<LabMonitor.Core.Management.IInteractiveSessions, LabMonitor.Infrastructure.Windows.Power.UnsupportedInteractiveSessions>();
             services.AddSingleton<InMemoryDeviceCredentialStore>();
             services.AddSingleton<IDeviceCredentialStore>(sp => sp.GetRequiredService<InMemoryDeviceCredentialStore>());
             services.AddSingleton<IDeviceCredentialProvider>(sp => sp.GetRequiredService<InMemoryDeviceCredentialStore>());
@@ -42,9 +46,17 @@ public static class InfrastructureServiceCollectionExtensions
         }
 
         services.AddSingleton<IVolumeProvider, DriveVolumeProvider>();
+        services.AddSingleton<LabMonitor.Core.Management.IMagicPacketSender, LabMonitor.Infrastructure.Windows.Power.UdpMagicPacketSender>();
+        services.AddSingleton<LabMonitor.Core.Management.IInstalledApplications, LabMonitor.Infrastructure.Deployment.RegistryInstalledApplications>();
+        services.AddSingleton<LabMonitor.Core.Management.IPendingRestart, LabMonitor.Infrastructure.Deployment.RegistryPendingRestart>();
+        services.AddSingleton<LabMonitor.Core.Management.ISystemDiskSpace, LabMonitor.Infrastructure.Deployment.SystemDiskSpace>();
+        services.AddSingleton<LabMonitor.Core.Management.IProcessRunner, LabMonitor.Infrastructure.Deployment.ProcessRunner>();
+        services.AddSingleton<LabMonitor.Core.Management.IDeploymentStorage, LabMonitor.Infrastructure.Deployment.FileDeploymentStorage>();
 
         services.AddSingleton<IIdentityStore, FileIdentityStore>();
         services.AddSingleton<IOutbox, FileOutbox>();
+        services.AddSingleton<LabMonitor.Core.Management.IExecutionJournal, FileExecutionJournal>();
+        services.AddSingleton<LabMonitor.Core.Management.ITrustStateStore, FileTrustStateStore>();
         services.AddSingleton<IInventoryBaselineStore, FileInventoryBaselineStore>();
         services.AddSingleton<ILocalAgentStatusStore, FileLocalAgentStatusStore>();
         services.AddSingleton<IHardwareIdentifierSource, WmiHardwareIdentifierSource>();
