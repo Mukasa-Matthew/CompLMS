@@ -27,3 +27,10 @@ Thumbs.db
 *.log
 TestResults/
 coverage/
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+
+# Python bytecode
+__pycache__/
+*.pyc
