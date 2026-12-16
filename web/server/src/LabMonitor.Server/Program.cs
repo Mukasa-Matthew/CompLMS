@@ -5,13 +5,18 @@ using LabMonitor.Server.Agents;
 using LabMonitor.Server.Dashboard;
 using LabMonitor.Server.Data;
 using LabMonitor.Server.Hosting;
+using LabMonitor.Server.Management;
+using LabMonitor.Server.SoftwareCatalog;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.HttpOverrides;
 
-var builder = WebApplication.CreateBuilder(args);
+var bootstrapManagement = args.Length == 2 && args[0] == "--bootstrap-management-admin" ? args[1] : null;
+var createSigningKey = args.Length == 1 && args[0] == "--create-management-signing-key";
+var builder = WebApplication.CreateBuilder(bootstrapManagement is null && !createSigningKey ? args : []);
 
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
@@ -39,7 +44,14 @@ if (!string.IsNullOrWhiteSpace(serverOptions.KeysDirectory))
 }
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(DashboardAuth.ConfigureCookie);
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    foreach (var permission in ManagementPermissions.All)
+        options.AddPolicy(permission, policy => policy.RequireAuthenticatedUser().AddRequirements(new ManagementPermissionRequirement(permission)));
+});
+builder.Services.AddScoped<IAuthorizationHandler, ManagementPermissionHandler>();
+builder.Services.AddScoped<ManagementKeyStore>();
+builder.Services.AddScoped<ManagementDispatch>();
 builder.Services.AddRequestDecompression();
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -63,6 +75,15 @@ builder.Services.AddRateLimiter(limiter =>
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<RetentionService>();
+builder.Services.AddHostedService<FleetAvailabilityService>();
+builder.Services.AddHostedService<CatalogAnalysisService>();
+builder.Services.AddSingleton<LabMonitor.Server.SoftwareCatalog.ClamAvScanner>();
+builder.Services.AddSingleton<LabMonitor.Server.SoftwareCatalog.InstallerSecurity>();
+builder.Services.AddScoped<LabMonitor.Server.SoftwareCatalog.PackageLifecycle>();
+builder.Services.AddScoped<RemoteOperations>();
+builder.Services.AddScoped<Deployments>();
+builder.Services.AddScoped<Rollouts>();
+builder.Services.AddHostedService<RolloutWorker>();
 builder.Services.AddHealthChecks().AddDbContextCheck<ServerDbContext>();
 
 var app = builder.Build();
@@ -103,11 +124,16 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/healthz");
 app.MapAgentEndpoints();
+app.MapManagementAgentEndpoints();
 
 var dashboard = app.MapGroup("/api/ui").RequireAuthorization().AddEndpointFilter<RequestHeaderFilter>();
 dashboard.MapDashboardAuthEndpoints();
 dashboard.MapDashboardEndpoints();
 dashboard.MapAdminEndpoints();
+dashboard.MapManagementEndpoints();
+dashboard.MapCatalogEndpoints();
+dashboard.MapPackageEndpoints();
+dashboard.MapDeploymentEndpoints();
 
 // Unknown API routes must never fall through to index.html: agents treat any 2xx as delivered.
 app.Map("/api/{**rest}", () => Results.NotFound());
@@ -116,6 +142,40 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
     OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
 });
 
+if (createSigningKey)
+{
+    // Local operator command: creates a Pending key. Activation happens separately, after the
+    // public key has been installed in the agents' protected configuration.
+    await using var scope = app.Services.CreateAsyncScope();
+    try
+    {
+        var key = await scope.ServiceProvider.GetRequiredService<ManagementKeyStore>().CreateAsync("local-operator", CancellationToken.None);
+        Console.WriteLine($"Created pending management signing key {key.KeyId}.");
+        Console.WriteLine("Public key for the agents' Management:TrustedSigningKeys setting:");
+        Console.WriteLine(Convert.ToBase64String(key.PublicKey));
+    }
+    catch (InvalidOperationException ex)
+    {
+        Console.Error.WriteLine($"Signing key not created: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
+if (bootstrapManagement is not null)
+{
+    var username = DashboardAuth.NormalizeUsername(bootstrapManagement);
+    await using var scope = app.Services.CreateAsyncScope();
+    var roles = new ManagementRoles(scope.ServiceProvider.GetRequiredService<ServerDbContext>(), scope.ServiceProvider.GetRequiredService<TimeProvider>());
+    if (username is null || !await roles.BootstrapAsync(username, CancellationToken.None))
+    {
+        Console.Error.WriteLine("Management bootstrap failed: user missing or a management administrator already exists.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    Console.WriteLine("Management administrator provisioned; execution remains disabled.");
+    return;
+}
 await DatabaseInitializer.InitializeAsync(app.Services, app.Lifetime.ApplicationStopping);
 await app.RunAsync();
 

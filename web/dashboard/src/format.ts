@@ -45,21 +45,6 @@ export function duration(seconds: number | null | undefined): string {
   return `${minutes} min`;
 }
 
-export function statusLabel(status: string): string {
-  switch (status) {
-    case 'online':
-      return 'Online';
-    case 'degraded':
-      return 'Needs attention';
-    case 'offline':
-      return 'Offline';
-    case 'blocked':
-      return 'Blocked';
-    default:
-      return status;
-  }
-}
-
 const reasonLabels: Record<string, string> = {
   'low-disk-space': 'A drive is almost full',
   'collector-issues': 'Some information could not be collected',

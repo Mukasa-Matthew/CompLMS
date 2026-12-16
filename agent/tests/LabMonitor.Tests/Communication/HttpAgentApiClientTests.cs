@@ -34,6 +34,64 @@ public class HttpAgentApiClientTests
         Assert.False(request.Headers.ContainsKey("Authorization"));
     }
 
+    // On management routes a 409 means the server refused the lease or the task; it is never a duplicate-success.
+    [Fact]
+    public async Task Management_conflict_is_a_rejection_not_a_success()
+    {
+        var client = CreateClient(FakeHttpHandler.Returning(() => new HttpResponseMessage(HttpStatusCode.Conflict)));
+        var lease = new LabMonitor.Core.Management.TaskLeaseRequest(Guid.NewGuid());
+
+        var ack = await client.AcknowledgeAsync(Guid.NewGuid(), lease, Ct);
+        var progress = await client.ReportProgressAsync(Guid.NewGuid(), new LabMonitor.Core.Management.TaskProgressRequest(lease.LeaseId, 10, "x"), Ct);
+        var result = await client.ReportResultAsync(Guid.NewGuid(), new LabMonitor.Core.Management.TaskResultRequest(lease.LeaseId, "Succeeded", "Completed", null), Ct);
+
+        Assert.All([ack, progress, result], r =>
+        {
+            Assert.False(r.IsSuccess);
+            Assert.Equal(ApiOutcome.Rejected, r.Outcome);
+        });
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.PartialContent)]
+    public async Task Artifact_download_writes_nothing_unless_the_server_answers_200(HttpStatusCode status)
+    {
+        var client = CreateClient(FakeHttpHandler.Returning(() => new HttpResponseMessage(status)
+        {
+            Content = new StringContent("{\"error\":\"The version was revoked.\"}", Encoding.UTF8, "application/json"),
+        }));
+        using var destination = new MemoryStream();
+
+        var result = await client.DownloadAsync(Guid.NewGuid(), Guid.NewGuid(), destination, 1024, Ct);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(0, destination.Length);
+    }
+
+    [Fact]
+    public async Task Duplicate_inventory_and_telemetry_reports_remain_successful()
+    {
+        var client = CreateClient(FakeHttpHandler.Returning(() => new HttpResponseMessage(HttpStatusCode.Conflict)));
+        var inventory = new InventoryReport { ReportId = Guid.NewGuid(), InstallationId = Guid.NewGuid(), Hostname = "lab-pc", AgentVersion = "test", CollectedAtUtc = DateTimeOffset.UtcNow, Section = InventorySection.Hardware, Fingerprint = "test" };
+        Assert.True((await client.SendInventoryAsync(inventory, Ct)).IsSuccess);
+        Assert.True((await client.SendTelemetryAsync(Telemetry(1), Ct)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task Artifact_download_streams_the_body_on_200()
+    {
+        var bytes = new byte[] { 1, 2, 3, 4 };
+        var client = CreateClient(FakeHttpHandler.Returning(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }));
+        using var destination = new MemoryStream();
+
+        var result = await client.DownloadAsync(Guid.NewGuid(), Guid.NewGuid(), destination, 1024, Ct);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(bytes, destination.ToArray());
+    }
+
     [Fact]
     public async Task Large_payloads_are_gzip_compressed()
     {
@@ -213,7 +271,7 @@ public class HttpAgentApiClientTests
 
     internal static readonly AgentRuntimeInfo Runtime = new("0.1.0", "Production", false, false, DateTimeOffset.UtcNow);
 
-    private static HttpAgentApiClient CreateClient(
+    internal static HttpAgentApiClient CreateClient(
         FakeHttpHandler handler, TimeSpan? timeout = null, string serverUrl = "https://server.example/root", AgentOptions? options = null) =>
         new(
             new FakeHttpClientFactory(handler, timeout),

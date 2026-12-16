@@ -23,6 +23,8 @@ Check `systemctl is-active labmonitor caddy labmonitor-backup.timer`, `sudo jour
 
 ## Backup, update and rollback on the server
 
+**Management recovery gate:** The current release work does not yet have a verified independent monotonic recovery anchor. Device-reported counters do not establish whether a server database has been restored, and the existing recovery endpoint cannot independently establish the latest historical epoch. Keep management dispatch disabled, including after a database or full-server restore, until the recovery-receipt design in `docs/recovery-receipts-design.md` is implemented and validated. Routine monitoring backups and restores do not satisfy this gate. The procedures below do not authorize enabling management.
+
 The backup timer runs at 02:30 server time and keeps daily LabMonitor dumps for 30 days. Check the newest dump with `sudo pg_restore --list /var/backups/labmonitor/<filename>.dump`. Keep a protected off-host copy.
 
 ### Update
@@ -35,6 +37,6 @@ The backup timer runs at 02:30 server time and keeps daily LabMonitor dumps for 
 
 ### Rollback
 
-`sudo bash rollback.sh /var/backups/labmonitor-update.<UTC time>` restores the previous application and `/etc/labmonitor`, starts the service and checks health. The database is kept: LabMonitor migrations only add nullable columns, so the previous build runs on the newer schema. Add `--restore-database` only if the data itself must go back to the pre-update dump; data received after the update is then lost. The database restore runs in one transaction, so a failed restore leaves the database unchanged. Every failure message says whether LabMonitor is stopped and what to run next.
+`sudo bash rollback.sh /var/backups/labmonitor-update.<UTC time>` restores the previous application and `/etc/labmonitor`, starts the service and checks health. The database is kept by default; compatibility between the previous application and the newer schema must be verified for the specific release. Add `--restore-database` only when a database restore is explicitly authorized: data received after the update will be lost. The database restore runs in one transaction, so a failed restore leaves the database unchanged. Every failure message says whether LabMonitor is stopped and what to run next.
 
 To withdraw the first installation, run `sudo systemctl disable --now labmonitor-backup.timer labmonitor.service caddy.service` and remove the installed LabMonitor Caddy site and credential drop-in. Remove the exact LabMonitor rule with `sudo ufw delete allow 6700/tcp` only if the pre-install firewall record shows it was added by this installation. Retain secrets and dumps in root-only storage. If permanent removal is approved, take and verify a last dump before using `sudo -u postgres dropdb labmonitor` then `sudo -u postgres dropuser labmonitor`. Verify the existing site's HTTP 200 again.

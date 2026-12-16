@@ -68,13 +68,13 @@ public sealed record ApiResult(
 
 public static class ApiResultClassifier
 {
-    public static ApiOutcome Classify(HttpStatusCode statusCode)
+    public static ApiOutcome Classify(HttpStatusCode statusCode, bool duplicateReportIsSuccess = false)
     {
         var code = (int)statusCode;
         return code switch
         {
             >= 200 and < 300 => ApiOutcome.Success,
-            409 => ApiOutcome.Success, // Duplicate ReportId: the server already has this payload.
+            409 when duplicateReportIsSuccess => ApiOutcome.Success,
             401 or 403 => ApiOutcome.AuthenticationFailure,
             404 or 405 => ApiOutcome.TransientFailure, // Wrong URL or server not deployed yet: keep data.
             408 or 425 or 429 => ApiOutcome.TransientFailure,

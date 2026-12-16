@@ -45,6 +45,7 @@ public sealed class RetentionService(
         var changes = await db.Changes.Where(c => c.DetectedAt < changeCutoff).ExecuteDeleteAsync(cancellationToken);
         var auditCutoff = now.AddDays(-settings.AuditRetentionDays);
         var audit = await db.AuditEvents.Where(a => a.At < auditCutoff).ExecuteDeleteAsync(cancellationToken);
+        await db.FleetAvailability.Where(s => s.Timestamp < now.AddDays(-90)).ExecuteDeleteAsync(cancellationToken);
 
         if (telemetry + reports + changes + audit > 0)
         {

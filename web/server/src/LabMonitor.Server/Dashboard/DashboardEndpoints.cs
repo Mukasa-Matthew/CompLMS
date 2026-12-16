@@ -15,7 +15,11 @@ public static class DashboardEndpoints
     public static void MapDashboardEndpoints(this RouteGroupBuilder api)
     {
         api.MapGet("/overview", OverviewAsync);
+        api.MapGet("/search", SearchAsync);
+        api.MapGet("/overview/availability", AvailabilityAsync);
         api.MapGet("/devices", DevicesAsync);
+        api.MapGet("/devices/map", DeviceMapAsync);
+        api.MapGet("/devices/operating-systems", async (ServerDbContext db, CancellationToken ct) => Results.Ok(await db.Devices.AsNoTracking().Where(d => d.OsName != null && d.OsName != "").Select(d => d.OsName!).Distinct().OrderBy(x => x).ToListAsync(ct)));
         api.MapGet("/devices/{id:guid}", DeviceAsync);
         api.MapGet("/devices/{id:guid}/software", DeviceSoftwareAsync);
         api.MapGet("/devices/{id:guid}/telemetry", DeviceTelemetryAsync);
@@ -26,15 +30,49 @@ public static class DashboardEndpoints
         api.MapPost("/devices/{id:guid}/approve-reenrollment", ApproveReEnrollmentAsync);
         api.MapDelete("/devices/{id:guid}", DeleteDeviceAsync);
         api.MapGet("/changes", ChangesAsync);
+        api.MapGet("/changes/page", ChangesPageAsync);
         api.MapGet("/software/history", SoftwareHistoryAsync);
         api.MapGet("/software", SoftwareAsync);
         api.MapGet("/software/devices", SoftwareDevicesAsync);
     }
 
     public static string StatusOf(Device device, DateTimeOffset now, TimeSpan onlineWindow) =>
-        device.IsBlocked ? "blocked"
-        : device.LastHeartbeatAt is not { } last || now - last > onlineWindow ? "offline"
-        : device.HealthStatus == "degraded" ? "degraded"
+        StatusOf(device.IsBlocked, device.LastHeartbeatAt, device.HealthStatus, now, onlineWindow);
+
+    private static async Task<IResult> SearchAsync(string? q, ServerDbContext db, CancellationToken ct)
+    {
+        var term = Text.Clean(q, 100);
+        if (term is null || term.Length < 2) return Results.BadRequest(new { error = "Enter at least two characters." });
+        var pattern = $"%{EscapeLike(term)}%";
+        var computers = await db.Devices.AsNoTracking().Where(d => EF.Functions.ILike(d.Hostname, pattern, "\\") || EF.Functions.ILike(d.PrimaryIpAddress ?? "", pattern, "\\") || EF.Functions.ILike(d.Location ?? "", pattern, "\\") || EF.Functions.ILike(d.OsName ?? "", pattern, "\\") || EF.Functions.ILike(d.OsVersion ?? "", pattern, "\\") || EF.Functions.ILike(d.Model ?? "", pattern, "\\") || EF.Functions.ILike(d.Manufacturer ?? "", pattern, "\\") || EF.Functions.ILike(d.SerialNumber ?? "", pattern, "\\") || EF.Functions.ILike(d.CpuName ?? "", pattern, "\\"))
+            .OrderBy(d => d.Hostname).Select(d => new { d.Id, d.Hostname, d.Location, d.PrimaryIpAddress, d.OsName }).Take(8).ToListAsync(ct);
+        var labs = await db.Devices.AsNoTracking().Where(d => d.Location != null && EF.Functions.ILike(d.Location, pattern, "\\")).Select(d => d.Location!).Distinct().OrderBy(x => x).Take(5).ToListAsync(ct);
+        var changes = await db.Changes.AsNoTracking().Where(c => EF.Functions.ILike(c.Summary, pattern, "\\") || EF.Functions.ILike(c.Subject, pattern, "\\"))
+            .Join(db.Devices, c => c.DeviceId, d => d.Id, (c, d) => new { c.Id, c.DeviceId, c.Summary, c.DetectedAt, d.Hostname })
+            .OrderByDescending(c => c.DetectedAt).Take(8).ToListAsync(ct);
+        var software = await db.Database.SqlQuery<SoftwareSummaryRow>($"""
+            SELECT app->>'name' AS "Name", app->>'publisher' AS "Publisher", app->>'version' AS "Version", count(DISTINCT i.device_id)::int AS "DeviceCount"
+            FROM device_inventory i CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i.data->'applications') = 'array' THEN i.data->'applications' ELSE '[]'::jsonb END) app
+            WHERE i.section = 'software' AND app->>'name' IS NOT NULL AND (app->>'name' ILIKE {pattern} ESCAPE '\' OR COALESCE(app->>'publisher', '') ILIKE {pattern} ESCAPE '\' OR COALESCE(app->>'version', '') ILIKE {pattern} ESCAPE '\')
+            GROUP BY 1, 2, 3 ORDER BY 1, 3 LIMIT 8
+            """).ToListAsync(ct);
+        return Results.Ok(new { computers, labs, software, changes });
+    }
+
+    private static async Task<IResult> AvailabilityAsync(string? range, ServerDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var duration = range switch { "1h" => TimeSpan.FromHours(1), "24h" => TimeSpan.FromHours(24), "7d" => TimeSpan.FromDays(7), "30d" => TimeSpan.FromDays(30), _ => TimeSpan.Zero };
+        if (duration == TimeSpan.Zero) return Results.BadRequest(new { error = "Range must be 1h, 24h, 7d or 30d." });
+        var now = time.GetUtcNow();
+        var from = now - duration;
+        var snapshots = await db.FleetAvailability.AsNoTracking().Where(s => s.Timestamp >= from && s.Timestamp <= now).OrderBy(s => s.Timestamp).ToListAsync(ct);
+        return Results.Ok(snapshots.Select(s => new { timestamp = s.Timestamp, total = s.Total, online = s.Online, percentage = s.Total == 0 ? (double?)null : 100.0 * s.Online / s.Total }));
+    }
+
+    private static string StatusOf(bool isBlocked, DateTimeOffset? lastHeartbeatAt, string? healthStatus, DateTimeOffset now, TimeSpan onlineWindow) =>
+        isBlocked ? "blocked"
+        : lastHeartbeatAt is not { } last || now - last > onlineWindow ? "offline"
+        : healthStatus == "degraded" ? "degraded"
         : "online";
 
     private static DeviceRow ToRow(Device d, DateTimeOffset now, TimeSpan window) => new(
@@ -71,6 +109,10 @@ public static class DashboardEndpoints
                 .OrderBy(l => l.location == "" ? 1 : 0).ThenBy(l => l.location)
                 .ToList(),
             attention,
+            reEnrollmentRequests = rows
+                .Where(r => r.ReEnrollmentRequestedAt is not null && r.ReEnrollmentApprovedUntil is null)
+                .OrderBy(r => r.ReEnrollmentRequestedAt)
+                .ToList(),
             recentChanges = recent,
             serverTimeUtc = now,
         });
@@ -78,11 +120,34 @@ public static class DashboardEndpoints
 
     private static async Task<IResult> DevicesAsync(
         ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct,
-        string? search = null, string? status = null, string? location = null)
+        string? search = null, string? status = null, string? location = null, string? os = null,
+        int? limit = null, int offset = 0, string? sort = null, string? dir = null)
     {
+        if (limit is not null && (limit < 1 || limit > MaxPageSize))
+        {
+            return Results.BadRequest(new { error = $"limit must be between 1 and {MaxPageSize}." });
+        }
+
+        if (offset < 0)
+        {
+            return Results.BadRequest(new { error = "offset cannot be negative." });
+        }
+
+        var sortKey = sort ?? "hostname";
+        if (!DeviceSorts.ContainsKey(sortKey))
+        {
+            return Results.BadRequest(new { error = $"sort must be one of: {string.Join(", ", DeviceSorts.Keys)}." });
+        }
+
+        if (dir is not (null or "asc" or "desc"))
+        {
+            return Results.BadRequest(new { error = "dir must be asc or desc." });
+        }
+
         var now = time.GetUtcNow();
         var window = options.Value.OnlineWindow;
         var query = db.Devices.AsNoTracking();
+        if (Text.Clean(os, 255) is { } operatingSystem) query = query.Where(d => d.OsName == operatingSystem);
         if (Text.Clean(location, 100) is { } loc)
         {
             query = loc == "-" ? query.Where(d => d.Location == null) : query.Where(d => d.Location == loc);
@@ -96,6 +161,8 @@ public static class DashboardEndpoints
                 || EF.Functions.ILike(d.SerialNumber ?? "", pattern, "\\")
                 || EF.Functions.ILike(d.Model ?? "", pattern, "\\")
                 || EF.Functions.ILike(d.PrimaryIpAddress ?? "", pattern, "\\")
+                || EF.Functions.ILike(d.OsName ?? "", pattern, "\\")
+                || EF.Functions.ILike(d.OsVersion ?? "", pattern, "\\")
                 || EF.Functions.ILike(d.Location ?? "", pattern, "\\"));
         }
 
@@ -105,7 +172,57 @@ public static class DashboardEndpoints
             rows = rows.Where(r => r.Status == status);
         }
 
-        return Results.Ok(rows.ToList());
+        if (limit is null)
+        {
+            return Results.Ok(rows.ToList());
+        }
+
+        var filtered = rows.ToList();
+        var sorted = SortDevices(filtered, DeviceSorts[sortKey], descending: dir == "desc");
+        return Results.Ok(new { rows = sorted.Skip(offset).Take(limit.Value).ToList(), total = filtered.Count });
+    }
+
+    private const int MaxPageSize = 500;
+
+    /// <summary>Problems first when sorting by status.</summary>
+    private static readonly Dictionary<string, int> StatusRank = new() { ["offline"] = 0, ["degraded"] = 1, ["blocked"] = 2, ["online"] = 3 };
+
+    /// <summary>Sortable columns of the computer list. A null key always sorts last, whatever the direction.</summary>
+    private static readonly Dictionary<string, Func<DeviceRow, IComparable?>> DeviceSorts = new()
+    {
+        ["hostname"] = r => r.Hostname.ToLowerInvariant(),
+        ["status"] = r => StatusRank.GetValueOrDefault(r.Status, 9),
+        ["location"] = r => r.Location?.ToLowerInvariant(),
+        ["lastSeen"] = r => r.LastSeenAt,
+        ["cpu"] = r => r.CpuPercent,
+        ["memory"] = r => r.MemoryPercent,
+        ["disk"] = r => r.MaxDiskUsagePercent,
+    };
+
+    private static IEnumerable<DeviceRow> SortDevices(IEnumerable<DeviceRow> rows, Func<DeviceRow, IComparable?> key, bool descending)
+    {
+        var known = rows.Where(r => key(r) is not null);
+        var ordered = descending ? known.OrderByDescending(key) : known.OrderBy(key);
+        return ordered.ThenBy(r => r.Hostname, StringComparer.OrdinalIgnoreCase)
+            .Concat(rows.Where(r => key(r) is null).OrderBy(r => r.Hostname, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>One small entry per computer for the overview's lab map; light enough for thousands of PCs.</summary>
+    private static async Task<IResult> DeviceMapAsync(ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var window = options.Value.OnlineWindow;
+        var devices = await db.Devices.AsNoTracking()
+            .OrderBy(d => d.Location == null).ThenBy(d => d.Location).ThenBy(d => d.Hostname)
+            .Select(d => new { d.Id, d.Hostname, d.Location, d.IsBlocked, d.LastHeartbeatAt, d.HealthStatus })
+            .ToListAsync(ct);
+        return Results.Ok(devices.Select(d => new
+        {
+            id = d.Id,
+            hostname = d.Hostname,
+            location = d.Location,
+            status = StatusOf(d.IsBlocked, d.LastHeartbeatAt, d.HealthStatus, now, window),
+        }));
     }
 
     private static async Task<IResult> DeviceAsync(Guid id, ServerDbContext db, TimeProvider time, IOptions<ServerOptions> options, CancellationToken ct)
@@ -229,6 +346,24 @@ public static class DashboardEndpoints
                 x.Change.Subject, x.Change.PreviousValue, x.Change.CurrentValue, x.Change.Summary));
     }
 
+    private static async Task<IResult> ChangesPageAsync(ServerDbContext db, TimeProvider time, CancellationToken ct, string? search = null, string? category = null, string? location = null, int? days = null, int limit = 50, int offset = 0)
+    {
+        if (limit is < 1 or > 100 || offset < 0 || days is not (null or 1 or 7 or 30)) return Results.BadRequest(new { error = "Invalid paging or date range." });
+        var query = db.Changes.AsNoTracking().Join(db.Devices.AsNoTracking(), c => c.DeviceId, d => d.Id, (c, d) => new { Change = c, Device = d });
+        if (Text.Clean(category, 30) is { } cat) query = query.Where(x => x.Change.Category == cat);
+        if (Text.Clean(location, 100) is { } lab) query = query.Where(x => x.Device.Location == lab);
+        if (days is { } n) { var from = time.GetUtcNow().AddDays(-n); query = query.Where(x => x.Change.DetectedAt >= from); }
+        if (Text.Clean(search, 100) is { } term)
+        {
+            var pattern = $"%{EscapeLike(term)}%";
+            query = query.Where(x => EF.Functions.ILike(x.Change.Summary, pattern, "\\") || EF.Functions.ILike(x.Change.Subject, pattern, "\\") || EF.Functions.ILike(x.Device.Hostname, pattern, "\\") || EF.Functions.ILike(x.Device.Location ?? "", pattern, "\\"));
+        }
+        var total = await query.CountAsync(ct);
+        var byCategory = await query.GroupBy(x => x.Change.Category).Select(g => new { category = g.Key, count = g.Count() }).ToListAsync(ct);
+        var rows = await query.OrderByDescending(x => x.Change.DetectedAt).ThenByDescending(x => x.Change.Id).Skip(offset).Take(limit).Select(x => new ChangeRow(x.Change.Id, x.Change.DeviceId, x.Device.Hostname, x.Device.Location, x.Change.DetectedAt, x.Change.Category, x.Change.ChangeType, x.Change.Subject, x.Change.PreviousValue, x.Change.CurrentValue, x.Change.Summary)).ToListAsync(ct);
+        return Results.Ok(new { rows, total, byCategory });
+    }
+
     public sealed record UpdateDeviceRequest(string? Location, string? Notes);
 
     private static async Task<IResult> UpdateDeviceAsync(Guid id, [FromBody] UpdateDeviceRequest request, HttpContext http, ServerDbContext db, TimeProvider time)
@@ -283,15 +418,30 @@ public static class DashboardEndpoints
 
     private static async Task<IResult> DeleteDeviceAsync(Guid id, HttpContext http, ServerDbContext db, TimeProvider time)
     {
-        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, http.RequestAborted);
+        var ct = http.RequestAborted;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serialize with management task creation and leasing.
+        await LabMonitor.Server.Management.ManagementRoles.LockAsync(db, ct);
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (device is null)
         {
             return Results.NotFound();
         }
 
+        // Unfinished management work must be completed, canceled or reviewed first; its outcome would be lost.
+        string[] finished = ["Succeeded", "Failed", "Canceled", "Expired"];
+        if (await db.DeviceTasks.AnyAsync(t => t.DeviceId == id && !finished.Contains(t.State), ct))
+        {
+            return Results.Conflict(new { error = "This computer has unfinished management tasks. Cancel them or close their review first." });
+        }
+
+        // Finished task records go with the computer; the audit log keeps their creation, lease and outcome.
+        var tasks = await db.DeviceTasks.Where(t => t.DeviceId == id).ExecuteDeleteAsync(ct);
         db.Devices.Remove(device);
-        db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), "device.deleted", device.Hostname, "Device and its data removed. It enrolls again if it still runs with a valid enrollment code.");
-        await db.SaveChangesAsync(http.RequestAborted);
+        db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), "device.deleted", device.Hostname,
+            "Device and its data removed. It enrolls again if it still runs with a valid enrollment code." + (tasks > 0 ? $" {tasks} finished management task record(s) removed." : ""));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Results.NoContent();
     }
 
@@ -307,7 +457,7 @@ public static class DashboardEndpoints
             FROM device_inventory i
             CROSS JOIN LATERAL jsonb_array_elements(
                 CASE WHEN jsonb_typeof(i.data->'applications') = 'array' THEN i.data->'applications' ELSE '[]'::jsonb END) app
-            WHERE i.section = 'software' AND app->>'name' IS NOT NULL AND app->>'name' ILIKE {pattern} ESCAPE '\'
+            WHERE i.section = 'software' AND app->>'name' IS NOT NULL AND (app->>'name' ILIKE {pattern} ESCAPE '\' OR COALESCE(app->>'publisher', '') ILIKE {pattern} ESCAPE '\' OR COALESCE(app->>'version', '') ILIKE {pattern} ESCAPE '\')
             GROUP BY 1, 2, 3
             ORDER BY 1, 3
             LIMIT 1000

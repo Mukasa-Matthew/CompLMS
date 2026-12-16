@@ -94,6 +94,28 @@ public sealed class InventoryCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Overlapping_runs_are_serialized_so_a_change_is_reported_once()
+    {
+        // A management "refresh inventory" task can arrive while the scheduled worker is collecting.
+        await _coordinator.RunSoftwareAsync(Ct);
+        _software.Value = SoftwareWith(("Google Chrome", "129.0"), ("Cisco Packet Tracer", "8.2.2"), ("Visual Studio Code", "1.94.0"));
+        _software.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var before = _software.Collections;
+
+        var scheduled = _coordinator.RunSoftwareAsync(Ct);
+        var requested = _coordinator.RunSoftwareAsync(Ct, force: true);
+        await Task.Delay(100, Ct);
+        Assert.Equal(before + 1, Volatile.Read(ref _software.Collections));
+
+        _software.Gate.SetResult();
+        await Task.WhenAll(scheduled, requested);
+
+        var installed = _api.Inventories.SelectMany(r => r.Changes).Count(c => c.Summary == "Visual Studio Code installed");
+        Assert.Equal(1, installed);
+        Assert.Equal(_api.Inventories[^2].Fingerprint, _api.Inventories[^1].BaselineFingerprint);
+    }
+
+    [Fact]
     public async Task Installed_and_removed_software_is_reported_against_baseline()
     {
         await _coordinator.RunSoftwareAsync(Ct);
@@ -269,8 +291,17 @@ public sealed class InventoryCoordinatorTests : IDisposable
 
         public string Component => typeof(T).Name;
 
-        public Task<T> CollectAsync(CollectionContext context, CancellationToken cancellationToken) =>
-            Fail || Value is null ? throw new InvalidOperationException("WMI query failed") : Task.FromResult(Value);
+        /// <summary>When set, each collection waits for it, so a test can hold a run in progress.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public int Collections;
+
+        public async Task<T> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Collections);
+            if (Gate is not null) await Gate.Task.WaitAsync(cancellationToken);
+            return Fail || Value is null ? throw new InvalidOperationException("WMI query failed") : Value;
+        }
     }
 
     private sealed class FixedIdentity : IAgentIdentityProvider

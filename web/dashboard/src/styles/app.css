@@ -1,0 +1,233 @@
+@import 'tailwindcss';
+/* Inter, bundled locally; unicode-range means browsers download only the subsets a page uses. */
+@import '@fontsource-variable/inter/wght.css';
+
+/*
+ * Design tokens. Every colour in the app comes from here; components never use raw hex values.
+ * Status colours below 4.5:1 on white (online, degraded) are used only for shapes and fills;
+ * text uses the matching *-ink shade, which meets WCAG AA.
+ */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+  --color-navy: #082b68;
+  --color-navy-raised: #164b9a;
+  --color-navy-line: #3563a5;
+  --color-navy-ink: #d5e3fa;
+
+  --color-sidebar-start: #351344;
+  --color-sidebar-end: #591c68;
+  --color-sidebar-wave: #702780;
+  --color-sidebar-muted: #e2d1eb;
+  --color-sidebar-active: #461653;
+  --color-sidebar-avatar: #7c3da8;
+
+  --color-primary: #0b3d91;
+  --color-primary-strong: #082f75;
+  --color-primary-soft: #eaf0fc;
+  --color-brand-yellow: #ffd932;
+  --color-brand-red: #d7014d;
+  --color-brand-green: #007931;
+
+  --color-canvas: #f3f6fb;
+  --color-surface: #ffffff;
+  --color-subtle: #f8fafc;
+  --color-ink: #0f172a;
+  --color-muted: #56657a;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+
+  --color-online: #007931;
+  --color-online-ink: #00642a;
+  --color-online-soft: #ecfdf3;
+  --color-degraded: #d97706;
+  --color-degraded-ink: #b45309;
+  --color-degraded-soft: #fff7e8;
+  --color-offline: #d7014d;
+  --color-offline-ink: #b0003f;
+  --color-offline-soft: #fef2f2;
+  --color-blocked: #64748b;
+  --color-blocked-ink: #475569;
+  --color-blocked-soft: #f1f5f9;
+
+  --radius-sm: 4px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  /* Native <progress> ignores accent-color in Chromium; style the bar with the brand colour. */
+  progress {
+    appearance: none;
+    border: 0;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+  progress::-webkit-progress-bar { background: var(--color-primary-soft); }
+  /* The fill follows the text colour, so a tone class (text-degraded, text-offline) colours the bar. */
+  progress::-webkit-progress-value { background: currentColor; }
+  progress::-moz-progress-bar { background: currentColor; }
+  meter {
+    display: block;
+    appearance: none;
+    border: 0;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: var(--color-primary-soft);
+  }
+  meter::-webkit-meter-bar { background: var(--color-primary-soft); border: 0; height: 100%; border-radius: inherit; }
+  meter::-webkit-meter-optimum-value,
+  meter::-webkit-meter-suboptimum-value,
+  meter::-webkit-meter-even-less-good-value { background: currentColor; border-radius: inherit; }
+  meter::-moz-meter-bar { background: currentColor; }
+
+  /* Set while a dialog is open (src/lib/cspStyleSingleton.ts). The gutter stays reserved so the page does not shift. */
+  html { scrollbar-gutter: stable; }
+  html.scroll-locked { overflow: hidden; }
+
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-size: 0.875rem;
+    line-height: 1.55;
+    letter-spacing: -0.006em;
+  }
+
+  /* One visible focus style everywhere (WCAG 2.4.7 / 2.4.11). */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  a {
+    color: var(--color-primary-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .sidebar-surface {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(165deg, var(--color-sidebar-start), #461653 65%, var(--color-sidebar-end));
+  }
+  .sidebar-surface::before,
+  .sidebar-surface::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    left: -40%;
+    width: 180%;
+    height: 30%;
+    border-radius: 50% 50% 0 0;
+    transform: rotate(-17deg);
+  }
+  .sidebar-surface::before {
+    bottom: 8%;
+    background: var(--color-sidebar-wave);
+    opacity: 0.19;
+  }
+  .sidebar-surface::after {
+    bottom: -2%;
+    left: -60%;
+    background: var(--color-sidebar-end);
+    opacity: 0.6;
+    transform: rotate(14deg);
+  }
+
+  /* Material UI injects styles at runtime, which the server's CSP blocks. */
+  .shell-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+    fill: currentColor;
+  }
+
+  /* Shared form control look; used by Input, Select and Textarea. */
+  .control {
+    width: 100%;
+    min-height: 2.25rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    padding: 0.375rem 0.625rem;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+  }
+  .control::placeholder {
+    color: var(--color-muted);
+  }
+  .control:focus-visible {
+    outline-offset: 0;
+    border-color: var(--color-primary);
+  }
+  .control:disabled {
+    background: var(--color-subtle);
+    color: var(--color-muted);
+  }
+
+  /* Data tables: dense, aligned numbers, sticky header. */
+  .data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .data-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-subtle);
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.75rem 0.875rem;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+  .data-table td {
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.75rem 0.875rem;
+    line-height: 1.45;
+    vertical-align: middle;
+  }
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .data-table tbody tr[data-href] {
+    cursor: pointer;
+  }
+  .data-table tbody tr[data-href]:hover td {
+    background: var(--color-subtle);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

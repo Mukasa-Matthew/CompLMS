@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Return LabMonitor to the state saved by update.sh.
 # Usage: sudo bash rollback.sh /var/backups/labmonitor-update.<timestamp> [--restore-database]
-# Without --restore-database the database is kept: LabMonitor migrations only add nullable
-# columns, so the previous build runs on the newer schema. Use the flag only if the data is wrong.
+# Without --restore-database the database is kept. Compatibility of an older application with
+# a newer schema must be verified for the specific release; restoring the database loses newer data.
 set -euo pipefail
 umask 077
 

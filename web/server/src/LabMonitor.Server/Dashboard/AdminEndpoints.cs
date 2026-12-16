@@ -1,5 +1,6 @@
 using LabMonitor.Server.Data;
 using LabMonitor.Server.Security;
+using LabMonitor.Server.Management;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -149,6 +150,8 @@ public static class AdminEndpoints
 
     private static async Task<IResult> DeleteUserAsync(Guid id, HttpContext http, ServerDbContext db, TimeProvider time)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(http.RequestAborted);
+        await ManagementRoles.LockAsync(db, http.RequestAborted);
         var user = await db.AdminUsers.FirstOrDefaultAsync(u => u.Id == id, http.RequestAborted);
         if (user is null)
         {
@@ -160,9 +163,13 @@ public static class AdminEndpoints
             return Results.BadRequest(new { error = "You cannot delete your own account." });
         }
 
+        if (await db.ManagementRoleGrants.AnyAsync(g => g.UserId == id, http.RequestAborted))
+            return Results.BadRequest(new { error = "Revoke the user's management roles before deleting the account." });
+
         db.AdminUsers.Remove(user);
         db.Audit(time.GetUtcNow(), http.User.CurrentUsername(), "admin.deleted", user.Username);
         await db.SaveChangesAsync(http.RequestAborted);
+        await tx.CommitAsync(http.RequestAborted);
         return Results.NoContent();
     }
 

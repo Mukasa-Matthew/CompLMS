@@ -1,19 +1,84 @@
-import { useState, type FormEvent } from 'react';
-import type { AdminUser, AuditEntry, EnrollmentCode } from '../api';
-import { api } from '../api';
-import { ErrorAlert, Loading, Panel } from '../components/common';
-import { ago, dateTime } from '../format';
-import { useApi } from '../hooks';
-import { ScanSettings } from './ScanSettings';
+import { FileClock, KeyRound, ScanSearch, ShieldCheck, UserRound, Users, type LucideIcon } from 'lucide-react';
+import { cn } from '../lib/cn';
+import { link } from '../router';
+import { PageHeader } from '../ui/PageHeader';
+import { Administrators } from './settings/Administrators';
+import { AuditLog } from './settings/AuditLog';
+import { ChangePassword } from './settings/ChangePassword';
+import { EnrollmentCodes } from './settings/EnrollmentCodes';
+import { ScanSettings } from './settings/ScanSettings';
+import { ManagementAccess } from './settings/ManagementAccess';
 
-export function Settings({ username }: { username: string }) {
-  const codes = useApi<EnrollmentCode[]>('enrollment-codes'); const users = useApi<AdminUser[]>('users'); const audit = useApi<AuditEntry[]>('audit');
-  const [label, setLabel] = useState(''); const [expiresInDays, setExpiresInDays] = useState(7); const [maxUses, setMaxUses] = useState(''); const [newCode, setNewCode] = useState(''); const [error, setError] = useState<string>();
-  const createCode = async (e: FormEvent) => { e.preventDefault(); try { const r = await api.post<{ code: string }>('enrollment-codes', { label, expiresInDays, maxUses: maxUses ? Number(maxUses) : null }); setNewCode(r.code); setLabel(''); setMaxUses(''); codes.reload(); } catch (x) { setError(x instanceof Error ? x.message : String(x)); } };
-  const revoke = async (id: string) => { await api.post(`enrollment-codes/${id}/revoke`); codes.reload(); };
-  return <><div className="page-header"><div><h1>Settings</h1><p>Enrollment, administrator accounts and security activity.</p></div></div><ErrorAlert message={error ?? codes.error ?? users.error ?? audit.error} />
-    <Panel title="Enrollment codes"><div className="panel-body form-stack"><p className="muted">Create one code for each lab or computer group. PCs enrolled with the code are automatically assigned to that group.</p>{newCode && <div className="secret-box"><strong>Copy this code now—it is shown only once.</strong><div className="code">{newCode}</div><button onClick={() => navigator.clipboard.writeText(newCode)}>Copy</button></div>}<form className="form-row" onSubmit={createCode}><label className="field">Lab or group name<input value={label} onChange={e => setLabel(e.target.value)} placeholder="Computer Lab 1" required /></label><label className="field">Valid for<select value={expiresInDays} onChange={e => setExpiresInDays(Number(e.target.value))}><option value={7}>7 days</option><option value={30}>30 days</option><option value={365}>1 year</option></select></label><label className="field">Number of computers<input type="number" min={1} max={10000} value={maxUses} onChange={e => setMaxUses(e.target.value)} placeholder="No limit" /></label><button className="primary">Create code</button></form></div>{!codes.data ? <Loading /> : <div className="table-wrap"><table><thead><tr><th>Lab or group</th><th>Code</th><th>Created</th><th>Computers enrolled</th><th>Status</th><th></th></tr></thead><tbody>{codes.data.map(c => <tr key={c.id}><td>{c.label}</td><td className="mono">…{c.hint}</td><td>{dateTime(c.createdAt)}</td><td>{c.useCount} / {c.maxUses ?? '∞'}</td><td>{c.active ? 'Active' : 'Inactive'}</td><td>{c.active && <button className="small danger" onClick={() => revoke(c.id)}>Revoke</button>}</td></tr>)}</tbody></table></div>}</Panel>
-    <Panel title="Administrators" className="mt">{!users.data ? <Loading /> : <div className="table-wrap"><table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th></tr></thead><tbody>{users.data.map(u => <tr key={u.id}><td className="strong">{u.username}{u.username === username ? ' (you)' : ''}</td><td>{dateTime(u.createdAt)}</td><td>{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never'}</td></tr>)}</tbody></table></div>}</Panel>
-    <ScanSettings />
-    <Panel title="Audit log" className="mt">{!audit.data ? <Loading /> : <div className="table-wrap"><table><thead><tr><th>When</th><th>Administrator</th><th>Action</th><th>Target</th></tr></thead><tbody>{audit.data.map(a => <tr key={a.id}><td>{dateTime(a.at)}</td><td>{a.actor}</td><td>{a.action}</td><td>{a.target ?? '—'}</td></tr>)}</tbody></table></div>}</Panel></>;
+type Section = { key: string; label: string; icon: LucideIcon };
+
+const groups: { name: string; sections: Section[] }[] = [
+  {
+    name: 'Lab computers',
+    sections: [
+      { key: 'enrollment', label: 'Enrollment codes', icon: KeyRound },
+      { key: 'scans', label: 'Software scans', icon: ScanSearch },
+    ],
+  },
+  {
+    name: 'People and access',
+    sections: [
+      { key: 'administrators', label: 'Administrators', icon: Users },
+      { key: 'management', label: 'Management access', icon: ShieldCheck },
+      { key: 'account', label: 'Your account', icon: UserRound },
+    ],
+  },
+  {
+    name: 'Records',
+    sections: [{ key: 'audit', label: 'Audit log', icon: FileClock }],
+  },
+];
+
+const keys = groups.flatMap((g) => g.sections.map((s) => s.key));
+
+export function Settings({ username, tab }: { username: string; tab?: string }) {
+  const selected = tab && keys.includes(tab) ? tab : 'enrollment';
+  return (
+    <>
+      <PageHeader title="Settings" description="How computers join, who can sign in, and what is recorded." />
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="min-w-0 xl:sticky xl:top-24">
+          <div className="flex gap-1 overflow-x-auto pb-1 xl:grid xl:gap-5 xl:overflow-visible xl:pb-0">
+            {groups.map((group) => (
+              <div key={group.name} className="contents xl:grid xl:gap-1">
+                <p className="hidden px-3 text-xs font-medium text-muted xl:block">{group.name}</p>
+                {group.sections.map(({ key, label, icon: Icon }) => {
+                  const active = selected === key;
+                  return (
+                    <a
+                      key={key}
+                      href={link('settings', key)}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
+                        'relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap no-underline transition-colors',
+                        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        active
+                          ? 'bg-surface text-primary-strong shadow-[0_1px_2px_rgb(15_23_42/0.06)] ring-1 ring-line xl:before:absolute xl:before:inset-y-2 xl:before:left-0 xl:before:w-0.5 xl:before:rounded-full xl:before:bg-primary'
+                          : 'text-muted hover:bg-surface/70 hover:text-ink',
+                      )}
+                    >
+                      <Icon aria-hidden="true" className={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted')} />
+                      {label}
+                    </a>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </nav>
+        <div className="min-w-0">
+          {selected === 'enrollment' && <EnrollmentCodes />}
+          {selected === 'administrators' && <Administrators username={username} />}
+          {selected === 'management' && <ManagementAccess />}
+          {selected === 'account' && <ChangePassword username={username} />}
+          {selected === 'scans' && <ScanSettings />}
+          {selected === 'audit' && <AuditLog />}
+        </div>
+      </div>
+    </>
+  );
 }

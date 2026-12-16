@@ -1,0 +1,22 @@
+services:
+  anchor:
+    build: .
+    environment:
+      LABMONITOR_ANCHOR_TOKEN: ${LABMONITOR_ANCHOR_TOKEN:?Set a strong URL-safe development token}
+    ports:
+      - "127.0.0.1:8098:8098"
+    volumes:
+      - anchor_data:/state
+    command: ["serve", "/state/anchor.sqlite", "--host", "0.0.0.0", "--cert", "/certs/anchor.crt", "--key", "/certs/anchor.key"]
+    secrets:
+      - source: anchor_cert
+        target: /certs/anchor.crt
+      - source: anchor_key
+        target: /certs/anchor.key
+volumes:
+  anchor_data:
+secrets:
+  anchor_cert:
+    file: ${LABMONITOR_ANCHOR_CERT:?Set the development certificate path}
+  anchor_key:
+    file: ${LABMONITOR_ANCHOR_KEY:?Set the development private key path}
