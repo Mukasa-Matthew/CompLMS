@@ -2,6 +2,13 @@
 
 Updated 16 December 2026. This is a handover record, not a production-readiness assessment. Inspect the current code and Git diff before acting; `docs/implementation-progress.md` contains historical milestones and may be stale.
 
+## 16 December 2026: production update to commit 03c063f (Claude, run by Matthew)
+
+- The working tree was committed to `feat/software-deployment` (PR #13, not merged). The release was published from a clean checkout of `03c063f` (server DLL SHA-256 `c42ef33f…6804`, dashboard index `6176f3a3…00f9`). Before upload it was run locally against a database at production's 19-migration state; it applied the two new migrations and answered healthy.
+- Matthew ran `preflight-and-update.sh` at 19:47 UTC. The DLL hash check passed. It reported pending `UninstallAndRollouts` and `LicenseSeats`, made backup `/var/backups/labmonitor-update.20261216T194754Z` and dump `/var/backups/labmonitor/labmonitor-20261216T194754Z.dump`, and all 21 migrations are now recorded. Health checks passed and the port-80 site was unchanged (HTTP 200).
+- A read-only follow-up confirmed: service active with 0 restarts, deployed hashes match the release, `/healthz` 200 on 5080 and 6700, the catalogue API returns 401 without login, and there were no warnings or errors in the log after the restart. Agent check-ins after the update have not been confirmed by Claude; they need a signed-in dashboard check.
+- Rollback: `sudo bash rollback.sh /var/backups/labmonitor-update.20261216T194754Z` from the release directory. Remote management stays hard-blocked, and ClamAV is not installed on the server, so uploads stay quarantined as "scanner unavailable".
+
 ## 16 December 2026: optional licence counting (Claude)
 
 - **What it does.** A package may record how many licences are owned (`software_packages.license_seats`, nullable; migration `LicenseSeats`, additive, local only). Empty means nothing is counted, so free applications are unaffected and pay no cost. No licence keys are stored.
